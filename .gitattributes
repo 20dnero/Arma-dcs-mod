@@ -1,0 +1,5 @@
+# Preserve the exact bytes in the verified flight package on Windows and Linux.
+* -text
+*.png binary
+*.exe binary
+*.dll binary
