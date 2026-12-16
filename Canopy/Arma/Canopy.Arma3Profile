@@ -1,0 +1,11 @@
+version=2;
+fovTop=0.75;
+fovLeft=1.33333333;
+sceneComplexity=500000;
+shadowZDistance=100;
+viewDistance=8500;
+preferredObjectViewDistance=4700;
+terrainGrid=12.5;
+volumeFX=0;
+volumeMusic=0;
+volumeSpeech=0;

@@ -1,0 +1,12 @@
+author="Canopy";
+onLoadName="Canopy | Altis";
+onLoadMission="Single-player camera";
+briefing=0;
+debriefing=0;
+showIntro=0;
+showGPS=0;
+showWatch=0;
+showCompass=0;
+showMap=0;
+showUAVFeed=0;
+disableChannels[]={0,1,2,3,4,5};

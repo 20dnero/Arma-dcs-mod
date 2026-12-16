@@ -1,0 +1,218 @@
+#include "capture.h"
+#include "fullscreen.h"
+#include <array>
+#include <numbers>
+using namespace canopy;
+constexpr double rad=std::numbers::pi/180.0;
+struct Games {
+    HWND d=nullptr,a=nullptr;
+    static BOOL CALLBACK find(HWND w,LPARAM param){
+        if(!IsWindowVisible(w))return TRUE;
+        wchar_t title[2048]{};GetWindowTextW(w,title,2048);
+        bool d=!wcscmp(title,L"DCS.Canopy"),a=wcsstr(title,L"Canopy.Altis")!=nullptr;
+        if(!a&&!d)return TRUE;
+        DWORD pid;GetWindowThreadProcessId(w,&pid);
+        winrt::handle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));
+        if(!h)return TRUE;
+        wchar_t path[2048];DWORD n=2048;if(!QueryFullProcessImageNameW(h.get(),0,path,&n))return TRUE;
+        auto& obj=*reinterpret_cast<Games*>(param);
+        auto file=fs::path(path).filename();
+        if(d&&!_wcsicmp(file.c_str(),L"DCS.exe"))obj.d=w;
+        if(a&&!_wcsicmp(file.c_str(),L"arma3_x64.exe"))obj.a=w;
+        return TRUE;
+    }
+};
+struct Link {
+    SOCKET eye=INVALID_SOCKET,info=INVALID_SOCKET;
+    Pose pose;
+    double hfov=0,lastSent=0,viewTime=0,seq=0;
+    int current=-1,feedback=0;
+    State state;
+    Link(){
+        WSADATA ws{}; if(WSAStartup(MAKEWORD(2,2),&ws))throw std::runtime_error("Winsock failed");
+        eye=openPort(49732);info=openPort(49733);
+        if(eye==INVALID_SOCKET||info==INVALID_SOCKET)throw std::runtime_error("Canopy ports busy. Close the other compositor.");
+        state.control[2]=float(tan(39*rad));state.control[3]=1;
+    }
+    ~Link(){closesocket(eye);closesocket(info);WSACleanup();}
+    void zoom(double t,double f){
+        if(!std::isfinite(f)||f<5||f>165)return;
+        if(fabs(f-hfov)>.01 || t-lastSent>.15) {
+            char text[96];int n=snprintf(text,sizeof text,"Z1 %.6f %.4f",t,f);auto dest=local(49731);
+            sendto(eye,text,n,0,(sockaddr*)&dest,sizeof dest);
+            lastSent=t; hfov=f;
+        }
+        state.control[2]=float(tan(.5*f*rad));
+    }
+    void update(double t){
+        drain(eye,pose,t);
+        for(int i=0;i<128;i++){
+            char buf[400];int n=recv(info,buf,sizeof buf,0);if(n<0)break;
+            std::string_view v(buf,size_t(n));
+            if(!v.starts_with("A1 "))continue;
+            v.remove_prefix(3);double val[10]{};bool ok=true;
+            for(auto& x:val)if(!number(v,x)){ok=false;break;}
+            if(!ok||!v.empty()||val[0]<0||val[0]>=64||floor(val[0])!=val[0]||val[1]<.01||val[2]<.01||
+               val[1]>16||val[2]>16||val[9]<0||val[9]>1e9)continue;
+            View m{};double dd=0,uu=0,du=0;
+            for(int j=0;j<3;j++){double d=val[3+j],u=val[6+j];m.d[j]=float(d);m.u[j]=float(u);dd+=d*d;uu+=u*u;du+=d*u;}
+            if(fabs(dd-1)>.01||fabs(uu-1)>.01||fabs(du)>.01)continue;
+            current=int(val[0]);m.d[3]=float(val[1]);m.u[3]=float(val[2]);
+            state.views[current]=state.views[64]=m;seq=val[9];viewTime=t;++feedback;
+        }
+    }
+};
+// Read only the nine camera texels and the Arma frame mark, asynchronously.
+// The vertex shader decodes the current image directly on the GPU.
+struct Meter {
+    struct Slot{com_ptr<ID3D11Texture2D> buf;bool busy=false;};
+    Slot ring[4];int write=0;
+    int good=0,bad=0,marks=0,tag=-1;
+    double values[9]{},delta=0;
+    void measure(Gpu& g,Capture& d,Capture& a,Link& l,double t){
+        auto ctx=g.ctx.get();
+        for(int j=0;j<4;++j){
+            auto& r=ring[(write+j)%4];if(!r.busy)continue;
+            D3D11_MAPPED_SUBRESOURCE m{};
+            HRESULT hr=ctx->Map(r.buf.get(),0,D3D11_MAP_READ,D3D11_MAP_FLAG_DO_NOT_WAIT,&m);
+            if(hr==DXGI_ERROR_WAS_STILL_DRAWING)continue;check_hresult(hr);
+            auto bytes=(BYTE*)m.pData;
+            bool ok=true;
+            for(int k=0;k<9;k++){
+                auto b=bytes+k*4;
+                if(abs(int(b[0])-173)>2)ok=false;
+                values[k]=(double(b[2])*256+b[1])/65535.;
+            }
+            auto b=bytes+m.RowPitch+2*4;
+            tag=-1;
+            if(b[6*20+2]>200&&b[7*20+2]<50){
+                tag=0;for(int i=0;i<6;i++)tag|=int(b[i*20+2]>128)<<i;
+                ++marks;
+            }
+            ctx->Unmap(r.buf.get(),0);r.busy=false;
+            if(ok&&fabs(values[0]-.25)<.0001&&values[1]>.01&&values[1]<1){
+                ++good;l.zoom(t,2*atan(values[1]*4)/rad);
+                double dot=0;auto& view=l.state.views[tag<0?64:tag];
+                for(int i=0;i<3;i++)dot+=(2*values[3+i]-1)*view.d[i];
+                delta=acos(std::clamp(dot,-1.,1.))/rad;
+            }else ++bad;
+        }
+        auto& r=ring[write];
+        if(r.busy)return;
+        if(!r.buf)r.buf=g.texture(40,2,true);
+        D3D11_BOX first{96,3,0,105,4,1},second{96,2,0,136,3,1};
+        ctx->CopySubresourceRegion(r.buf.get(),0,0,0,0,d.tex.get(),0,&first);
+        ctx->CopySubresourceRegion(r.buf.get(),0,0,1,0,a.tex.get(),0,&second);
+        r.busy=true;write=(write+1)%4;
+    }
+};
+int run(int argc,wchar_t** argv) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    if(!cap::GraphicsCaptureSession::IsSupported())throw std::runtime_error("Windows Graphics Capture unavailable");
+    const auto root=fs::absolute(argv[0]).parent_path().parent_path();
+    auto shader=root/L"src"/L"blend.hlsl";
+    bool diag=false,warp=true,check=false,full=false;
+    double limit=0;
+    for(int i=1;i<argc;i++){
+        std::wstring arg=argv[i];
+        if(arg==L"--diagnose")diag=true;
+        else if(arg==L"--check")check=true;
+        else if(arg==L"--fullscreen")full=true;
+        else if(arg==L"--baseline")shader=root/L"DCS"/L"Baseline"/L"blend.hlsl";
+        else if(arg==L"--log"){
+            FILE* f=nullptr;
+            freopen_s(&f,"frames.log","w",stdout);
+            freopen_s(&f,"errors.log","w",stderr);
+        }
+        else if(arg==L"--no-warp")warp=false;
+        else if(arg==L"--seconds"&&i+1<argc)limit=_wtof(argv[++i]);
+    }
+    setvbuf(stdout,nullptr,_IONBF,0);
+    if(check){Gpu gpu;Display show(gpu,shader);puts("D3D11 device, WGC support, shader compilation and swap chain OK.");return 0;}
+    puts("Canopy | Altis  -  waiting for DCS.Canopy and Arma 3. Ctrl+Alt+F9 toggles the view. Ctrl+Alt+F10 exits Canopy.");
+    Games games;auto start=now();
+    while(!(games.a&&games.d)){
+        games={}; EnumWindows(Games::find,reinterpret_cast<LPARAM>(&games));if(now()-start>360)throw std::runtime_error("Timed out waiting for the two local test windows.");
+        Sleep(200);
+    }
+    Borderless mode(games.d);
+    if(full)mode.set(true);
+    Link l;Gpu gpu;Display display(gpu,shader,games.d);
+    winrt::handle wake(CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    Capture d(gpu,games.d,wake.get()),a(gpu,games.a,wake.get());
+    Meter meter;
+    bool enabled=true,exit=false;
+    RegisterHotKey(display.wnd,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F9);
+    RegisterHotKey(display.wnd,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F10);
+    RegisterHotKey(display.wnd,3,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F11);
+    double last=now(),begin=last,live=0,prior=0;
+    int frames=0,shots=0;
+    std::vector<double> gaps;
+    l.state.control[3]=warp?1.f:0.f;
+    while(IsWindow(games.d)&&IsWindow(games.a)&&!exit){
+        HANDLE event=wake.get();MsgWaitForMultipleObjectsEx(1,&event,60,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+            if(msg.message==WM_QUIT || (msg.message==WM_HOTKEY&&msg.wParam==2))exit=true;
+            if(msg.message==WM_HOTKEY&&msg.wParam==1)enabled=!enabled;
+            if(msg.message==WM_HOTKEY&&msg.wParam==3)mode.set(!mode.active);
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        double t=now();if(limit>0&&t-begin>=limit)break;
+        l.update(t);
+        bool fresh=d.get();a.get();
+        bool allowed=enabled && IsWindowVisible(games.d) && !IsIconic(games.d) && !IsIconic(games.a) &&
+                     t-d.last<.55 && t-a.last<.55 && t-l.viewTime<.55 && l.seq>0;
+        if(!allowed)display.show(false);
+        if(fresh && d.view && a.view){
+            meter.measure(gpu,d,a,l,t);
+            if(allowed){
+                if(!live)live=t;
+                fs::path shot;
+                if(diag && shots<3 && t-live>std::array<double,3>{2.,10.,23.}[shots]){
+                    shot=L"flight-"+std::to_wstring(++shots)+L".png";
+                }
+                display.show(true);
+                display.render(d,a,l.state,shot);
+                ++frames;
+                if(diag && !shot.empty() && GetForegroundWindow()==games.d){
+                    DwmFlush();
+                    auto r=clientBounds(display.wnd);
+                    HDC screen=GetDC(nullptr);
+                    int pink=0,black=0,total=0;
+                    for(int row=1;row<6;++row)for(int col=1;col<12;++col){
+                        POINT pt{r.left+(r.right-r.left)*col/12,r.top+(r.bottom-r.top)*row/6};
+                        auto w=WindowFromPoint(pt);
+                        if(w!=games.d && w!=display.wnd)continue;
+                        auto c=GetPixel(screen,pt.x,pt.y);
+                        if(c==CLR_INVALID)continue;
+                        ++total;black+=(c==0);pink+=(GetRValue(c)>238 && GetBValue(c)>238 && GetGValue(c)<100);
+                    }
+                    ReleaseDC(nullptr,screen);
+                    printf("Presentation check: game samples=%d pink=%d black=%d visible=%d origin=%ld,%ld\n",total,pink,black,IsWindowVisible(display.wnd),r.left,r.top);
+                }
+                if(prior)gaps.push_back((t-prior)*1000);prior=t;
+            }else {prior=0;gpu.ctx->Flush();}
+        }
+        if(t-last>=2){
+            double span=t-last;
+            std::sort(gaps.begin(),gaps.end());
+            auto pct=[&](size_t p){return gaps.empty()?0.:gaps[(gaps.size()-1)*p/100];};
+            auto& m=l.state.views[64];
+            printf("%.2f output=%.1f dcs=%.1f altis=%.1f SQF=%.1f gap50/95=%.1f/%.1fms seq=%.0f/%.0f hfov=%.2f meta=%d/%d tag=%d/%d tx=%.4f/%.4f turn=%.2f visible=%d\n",
+                t-begin,frames/span,d.count/span,a.count/span,l.feedback/span,pct(50),pct(95),
+                l.pose.seq,l.seq,l.hfov,meter.good,meter.bad,meter.marks,meter.tag,meter.values[1]*4,m.d[3],meter.delta,int(display.visible));
+            if(diag)printf(" cam %.4f %.4f %.4f %.4f %.4f %.4f  vs  %.4f %.4f %.4f %.4f %.4f %.4f  stamp %.5f ty=%.5f\n",
+                2*meter.values[3]-1,2*meter.values[4]-1,2*meter.values[5]-1,2*meter.values[6]-1,2*meter.values[7]-1,2*meter.values[8]-1,
+                m.d[0],m.d[1],m.d[2],m.u[0],m.u[1],m.u[2],meter.values[0],meter.values[2]*4);
+            gaps.clear();l.feedback=frames=a.count=d.count=meter.good=meter.bad=meter.marks=0;last=t;
+        }
+    }
+    display.show(false);puts("Canopy closed.");return 0;
+}
+int wmain(int argc,wchar_t** argv){
+    try{return run(argc,argv);}
+    catch(winrt::hresult_error const& e){fprintf(stderr,"Graphics error %08X: %ls\n",unsigned(e.code().value),e.message().c_str());}
+    catch(std::exception const& e){fprintf(stderr,"Canopy error: %s\n",e.what());}
+    return 1;
+}

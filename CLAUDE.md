@@ -1,0 +1,53 @@
+# Canopy | Flight bridge handoff
+
+This is the working flight-only version of Canopy. The pilot flies the native DCS A-10C II in an airborne single-player mission while Arma 3 renders Altis outside the canopy. Continue from this version and keep a copy that can be launched for comparison. The package excludes all later experimental branches.
+
+## What the pilot confirmed
+
+- The cockpit, wings and live exterior view appear together. The updated mask resolved the pink edge issue in the pilot's test.
+- Looking left and right, zoom, Beam Eye Tracker and borderless full screen worked. DCS owns the view and receives the pilot's normal inputs. Arma follows the camera after DCS has applied head movement.
+- The preferred setup uses a 3440 × 1440 desktop with a 2580 × 1080 Arma source. Leave the original cockpit-only fallback off. The included screenshot shows the earlier 1600 × 900 view and its old edge artifact.
+- In five two-second ultrawide samples, Canopy submitted 60 frames per second and captured 56.4 new Arma frames per second on average. Longer windowed results and the measurement limits are in Canopy/Tests.md. End-to-end latency and sustained ultrawide performance remain unmeasured.
+
+## Where to start
+
+Read Start here.md for operation, recovery and shortcuts. Read Canopy/Tests.md for the experiments, machine configuration and test results. Paths below are relative to the extracted project.
+
+| Area | Files | Responsibility |
+| --- | --- | --- |
+| Windows launcher | Canopy/src/Launcher.cs and Session.cs | Start the simulators, prepare the isolated profile, assemble the two missions, manage reversible shader edits and recover after failure. |
+| DCS | Canopy/DCS/Export.lua, autoexec.cfg and mission | Export the final eye pose, set test graphics and create the air start. |
+| Mask and camera metadata | Canopy/DCS/compose.inc and tonemap.inc | Keep cockpit and exterior model pixels. Encode camera basis and projection tangents in nine pixels. |
+| Arma | Canopy/Arma/Canopy.Altis/init.sqf and its companion files | Position the local camera, measure its projection, mark frames and report status. |
+| Transport | Canopy/src/pose.h and extension.cpp | Validate local numeric packets, consume current samples and expose the Arma extension. |
+| Presentation | Canopy/src/bridge.cpp, capture.h, fullscreen.h and blend.hlsl | Capture the two windows, pair frames with camera data, reproject the view and display a click-through composite owned by DCS. |
+| Fallback | Canopy/DCS/Baseline/ | Retain the earlier windowed mask and shader for comparison. |
+| Tests | Canopy/src/test.cpp, render_test.cpp and Session.SelfTest | Check local transport, graphics and reversible staging. |
+
+## Integration details worth preserving
+
+1. The DCS camera export uses north, up, east. The Arma frame uses east, north, up. The export maps the DCS starting position to approximately 10500 east and 14500 north, with altitude in metres above sea level.
+2. Local UDP carries C1 pose samples to ports 49731 and 49732, Z1 zoom feedback to 49731 and A1 frame metadata to 49733. There are no remote services. The frame index wraps every 64 frames.
+3. The DCS camera request did not return usable FOV in this version. The projection captured in the rendered image supplies zoom. The Arma camera uses 9% overscan for small differences in orientation. Fast turns can exhaust the margin. Translation depends on a fresh Arma frame.
+4. The first presentation approach could render the right image in memory while the desktop showed a solid key color. Verify actual display, focus and click-through behavior if changing window ownership or presentation.
+5. DCS still computes flight over the Caucasus map. Altis has no collision or navigation link. The mask reduces exterior shading work, but the simulator still loads terrain and performs other world passes.
+
+## Build and verification
+
+Use Windows x64, Visual Studio 2022 C++ desktop tools, the Windows SDK with C++/WinRT and the .NET Framework compiler. From a fresh extracted copy, the following PowerShell commands build and exercise the project. The launcher fixture test reads the two original shaders from the locally installed, supported DCS build and makes its changes in a new temporary test directory.
+
+~~~powershell
+& '.\Canopy\Build.cmd'
+& '.\Canopy\bin\Check.exe'
+& '.\Canopy\bin\CheckGraphics.exe'
+$fixture = Join-Path $env:TEMP ('CanopyTest-' + [guid]::NewGuid().ToString('N'))
+$report = $fixture + '.txt'
+& '.\Fly Canopy.exe' --selftest $fixture $report | Out-Null
+Get-Content -LiteralPath $report
+~~~
+
+For a live check, keep Fly Canopy.exe beside the Canopy directory. The launcher assumes the default Steam library under Program Files (x86), Arma 3, the licensed DCS A-10C II module and an existing standard DCS profile. It checks the stock DCS 2.9.33.31054 shader hashes. No simulator assets, licensed modules, personal settings or raw game logs are embedded in the text handoff.
+
+Use local single-player only. Keep the integrity checks, verified shader backups and checks for unrelated files. DCS may display integrity warnings while the temporary shader edits are present. Start a normal session only after exiting both games and verifying restoration. The test profile lives under %USERPROFILE%\Saved Games\DCS.Canopy. Its CanopyLogs, Logs and Altis directories hold compositor, DCS and Arma diagnostics respectively.
+
+For regression testing, check both shoulders, canopy edges, zoom and head movement with DCS focused. Confirm that the cockpit remains clickable. Test the overlay toggles and clean shutdown. Verify the two stock shader hashes and removal of the generated Altis scenario.

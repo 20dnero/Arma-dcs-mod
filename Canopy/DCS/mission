@@ -1,0 +1,34 @@
+mission = {
+    version=22, theatre="Caucasus", start_time=43200, date={Year=2016,Month=6,Day=20},
+    sortie="Canopy | Altis air start", descriptionText="Single-player visual test. The DCS aircraft starts over the Black Sea. Its view is mapped onto central Altis. Stay above the terrain. No collision link.",
+    descriptionBlueTask="Free flight",descriptionRedTask="",descriptionNeutralsTask="",
+    pictureFileNameB={},pictureFileNameR={},pictureFileNameN={}, requiredModules={},
+    map={centerX=-300000,centerY=430000,zoom=110000},
+    weather={atmosphere_type=0,qnh=760,season={temperature=22},visibility={distance=80000},
+        wind={atGround={speed=0,dir=0},at2000={speed=0,dir=0},at8000={speed=0,dir=0}},
+        groundTurbulence=0,clouds={density=0,base=3800,thickness=200,iprecptns=0},
+        cyclones={},enable_fog=false,fog={thickness=0,visibility=0},enable_dust=false,dust_density=0,halo={preset="off"}},
+    coalitions={blue={2},red={},neutrals={}},
+    coalition={
+        blue={name="blue",bullseye={x=-300000,y=430000},nav_points={},country={
+            {name="USA",id=2,plane={group={
+                {name="Canopy flight",groupId=1,task="Nothing",tasks={},hidden=false,visible=false,uncontrolled=false,
+                 communication=true,frequency=124,modulation=0,start_time=0,x=-300000,y=430000,
+                 units={{name="Pilot",unitId=1,skill="Player",type="A-10C_2",alt=850,alt_type="BARO",
+                        x=-300000,y=430000,heading=1.10714871779,psi=-1.10714871779,speed=118,
+                        callsign={9,1,1,name="Hawg11"},onboard_num="011",
+                        payload={fuel=3700,pylons={}}}},
+                 route={spans={},points={
+                    {alt=850,alt_type="BARO",speed=118,type="Turning Point",action="Turning Point",x=-300000,y=430000,ETA=0,ETA_locked=true,speed_locked=true,name="",task={id="ComboTask",params={tasks={}}}},
+                    {alt=850,alt_type="BARO",speed=118,type="Turning Point",action="Turning Point",x=-295000,y=440000,ETA=94.75,ETA_locked=false,speed_locked=true,name="",task={id="ComboTask",params={tasks={}}}}
+                 }}}
+            }}}
+        }},
+        red={name="red",bullseye={x=0,y=0},nav_points={},country={}},
+        neutrals={name="neutrals",bullseye={x=0,y=0},nav_points={},country={}}
+    },
+    trig={actions={},events={},custom={},func={},flag={},conditions={},customStartup={},funcStartup={}},
+    triggers={zones={}},trigrules={},goals={},failures={},forcedOptions={},maxDictId=0,currentKey=1,
+    result={offline={conditions={},actions={},func={}},total=0,red={conditions={},actions={},func={}},blue={conditions={},actions={},func={}}},
+    groundControl={isPilotControlVehicles=false,roles={},passwords={}}
+}

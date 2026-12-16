@@ -1,0 +1,14 @@
+# Local simulator sessions, profiles and build intermediates
+DCS.Canopy/
+CanopyLogs/
+CanopyBackup/
+*.log
+*.rpt
+*.dmp
+*.miz
+*.pbo
+*.obj
+*.pdb
+*.exp
+*.lib
+.vs/
