@@ -96,8 +96,44 @@ template<class F> inline int drainGun(SOCKET s,GunFeed& feed,double clock,int ma
     }
     return found;
 }
+// R3: the direction Arma rendered for the independent camera, its hold state and, while it
+// holds a surface point, the slant range, the point's height above sea level and its Arma grid.
+struct ViewFeedback {
+    double time=0,x=0,y=1,z=0;
+    int token=0;
+    bool pinned=false;
+    double range=-1,elevation=0,east=0,north=0;
+    bool parse(std::string_view v,double t){
+        if(!v.starts_with("R3 "))return false;
+        v.remove_prefix(3);
+        double n,a,b,c,h,extra[4]{-1,0,0,0};
+        if(!number(v,n)||!number(v,a)||!number(v,b)||!number(v,c)||!number(v,h)||
+           n<0||n>99999||floor(n)!=n||fabs(a*a+b*b+c*c-1)>.01||(h!=0&&h!=1))return false;
+        if(!v.empty()){
+            for(auto& e:extra)if(!number(v,e))return false;
+            if(!v.empty()||(extra[0]!=-1&&(extra[0]<0||extra[0]>50000))||fabs(extra[1])>10000||
+               fabs(extra[2])>250000||fabs(extra[3])>250000)return false;
+        }
+        *this={t,a,b,c,int(n),h==1,extra[0],extra[1],extra[2],extra[3]};return true;
+    }
+};
+// P1: whether a cockpit display shows the TGP page in A-G, and which display.
+struct PageState {
+    double time=-1; int shown=0,display=-1;
+    bool parse(std::string_view v,double clock){
+        if(!v.starts_with("P1 "))return false;
+        v.remove_prefix(3);
+        double t,s,d;
+        if(!number(v,t)||!number(v,s)||!number(v,d)||!v.empty()||(s!=0&&s!=1)||
+           d<-1||d>99||floor(d)!=d||fabs(t-clock)>.35||t<time)return false;
+        time=t;shown=int(s);display=int(d);return true;
+    }
+    // -1 when DCS has not reported recently, so manual control stays in charge.
+    int state(double clock)const{return clock-time<1?shown:-1;}
+};
 struct ObserverView {
     double time=0,yaw=0,pitch=0,zoom=0,token=0;
+    double mode=2; // image: 0 white-hot thermal, 1 black-hot thermal, 2 CCD (visible)
     bool active(double t)const{return zoom>0 && fabs(t-time)<.35;}
 };
 inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,ObserverView* view=nullptr){
@@ -110,8 +146,9 @@ inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,Observer
         if(view && msg.starts_with("V3 ")){
             msg.remove_prefix(3);
             ObserverView v;
-            if(number(msg,v.time)&&number(msg,v.yaw)&&number(msg,v.pitch)&&number(msg,v.zoom)&&number(msg,v.token)
-                && msg.empty() && fabs(v.time-clock)<.35 && v.time>=view->time
+            bool fields=number(msg,v.time)&&number(msg,v.yaw)&&number(msg,v.pitch)&&number(msg,v.zoom)&&number(msg,v.token);
+            if(fields && !msg.empty())fields=number(msg,v.mode)&&(v.mode==0||v.mode==1||v.mode==2);
+            if(fields && msg.empty() && fabs(v.time-clock)<.35 && v.time>=view->time
                 && fabs(v.yaw)<=180 && fabs(v.pitch)<=90 && v.token>=0 && v.token<=99999 && floor(v.token)==v.token && (v.zoom==0||v.zoom==1||v.zoom==2||v.zoom==4||v.zoom==8))
                 *view=v;
             continue;
@@ -131,3 +168,5 @@ inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,Observer
     return changed;
 }
 }
+// Shared with observer.h, bridge.cpp and render_test.cpp, which name it unqualified.
+using canopy::ViewFeedback;

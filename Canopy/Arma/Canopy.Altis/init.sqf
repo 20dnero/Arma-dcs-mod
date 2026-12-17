@@ -60,6 +60,12 @@ CB_outD = [0.8498,0.4249,-0.3122];
 CB_outU = [0.2792,0.1396,0.9500];
 CB_outZoom = 0.72;
 CB_reclaimAt = -10;
+// Arma thermal for the TGP frames only: -1 off, 0 white hot, 1 black hot (setCamUseTI modes).
+CB_ti = -1;
+// If outside frames ever show thermal, Arma applies the change one frame late. Setting this
+// discards the outside frame after each TGP frame, at the cost of outside frame rate.
+CB_tiGuard = false;
+CB_tiOff = -1;
 addMissionEventHandler ["EachFrame",{
     private _packet = "CanopyEye" callExtension "eye";
     if (_packet == "[]" || _packet == "") exitWith {};
@@ -114,8 +120,8 @@ addMissionEventHandler ["EachFrame",{
         private _raw = "CanopyEye" callExtension "view";
         if (_raw != "" && _raw != "[]") then {
             private _view = parseSimpleArray _raw;
-            if (count _view == 4) then {
-                _view params ["_yaw","_pitch","_level","_token"];
+            if (count _view >= 4) then {
+                _view params ["_yaw","_pitch","_level","_token",["_image",2]];
                 CB_viewFrame = true;
                 CB_viewDir = [sin _yaw * cos _pitch,cos _yaw * cos _pitch,sin _pitch];
                 if (_token != CB_viewToken) then {
@@ -132,9 +138,16 @@ addMissionEventHandler ["EachFrame",{
                 };
                 _orientation = [CB_viewDir,[-sin _yaw * sin _pitch,-cos _yaw * sin _pitch,cos _pitch]];
                 _zoom = 0.36 / _level;
+                private _wanted = [-1,_image] select (_image < 2);
+                if (_wanted != CB_ti) then {
+                    if (_wanted < 0) then {false setCamUseTI 0} else {true setCamUseTI _wanted};
+                    CB_ti = _wanted;
+                };
             };
         };
     };
+    // The outside view is never thermal.
+    if (!CB_viewFrame && CB_ti >= 0) then {false setCamUseTI 0; CB_ti = -1; CB_tiOff = CB_frame};
     CB_camera setPosASL CB_outP;
     CB_camera setVectorDirAndUp _orientation;
     if (abs (_zoom - CB_zoom) > 0.000001) then {
@@ -193,9 +206,14 @@ addMissionEventHandler ["Draw3D",{
     // Mark only renders pointing in the requested direction.
     private _expected = [CB_outD,CB_viewDir] select CB_viewFrame;
     private _valid = (_dir vectorDotProduct _expected) > 0.999;
+    if (CB_tiGuard && !CB_viewFrame && CB_frame == CB_tiOff) then {_valid = false};
     if (_valid && CB_viewFrame) then {
         private _held = [1,0] select (CB_viewHold isEqualTo []);
-        "CanopyEye" callExtension ("R3 " + (([CB_viewToken] + _dir + [_held]) joinString " "));
+        // For the TGP page: slant range, height above sea level and grid of the held point.
+        private _point = if (CB_viewHold isEqualTo []) then {[-1,0,0,0]} else {
+            [CB_outP vectorDistance CB_viewHold, CB_viewHold select 2, CB_viewHold select 0, CB_viewHold select 1]
+        };
+        "CanopyEye" callExtension ("R3 " + (([CB_viewToken] + _dir + [_held] + _point) joinString " "));
     };
     if (_valid && !CB_viewFrame) then {CB_tag=(CB_tag+1) mod 64};
     {

@@ -6,7 +6,7 @@ Fly the native DCS A-10C II with a live view of Arma 3’s Altis through the can
 
 ## Right MFCD camera
 
-Press **Ctrl + Alt + F8** in the cockpit to toggle the camera. **Ctrl + Shift + F8** is the fallback. The camera starts facing forward. Pan with the Warthog mini-stick and release to hold a fixed spot on the terrain. A green diamond or edge arrow shows the camera direction. The X-56 stick’s DMS changes zoom. China Hat Forward switches wide/narrow and Aft returns to the nose. These controls also reach DCS.
+The camera opens on its own when a cockpit display shows the TGP page in A-G, and closes when you leave it. This page detection is new and not yet flown. **Ctrl + Alt + F8** toggles the camera by hand. **Ctrl + Shift + F8** is the fallback. The camera starts facing forward. Pan with the Warthog mini-stick and release to hold a fixed spot on the terrain. A green diamond or edge arrow shows the camera direction. The panel draws Canopy's own TGP page: OSB labels, crosshair, AREA or INR track, north arrow, pod position box, and the held point's range, grid and height. The X-56 stick’s DMS changes zoom. China Hat Forward switches wide/narrow and Aft returns to the nose. These controls also reach DCS.
 
 ## Start a flight
 

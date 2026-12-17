@@ -12,20 +12,6 @@ inline double filteredAxis(double x){
     return std::copysign(saturationY*a*(1-curve+curve*a*a),x);
 }
 
-struct ViewFeedback {
-    double time=0,x=0,y=1,z=0;
-    int token=0;
-    bool pinned=false;
-    bool parse(std::string_view v,double t){
-        if(!v.starts_with("R3 "))return false;
-        v.remove_prefix(3);
-        double n,a,b,c,h;
-        if(!canopy::number(v,n)||!canopy::number(v,a)||!canopy::number(v,b)||!canopy::number(v,c)||
-           !canopy::number(v,h)||!v.empty()||n<0||n>99999||floor(n)!=n||
-           fabs(a*a+b*b+c*c-1)>.01||(h!=0&&h!=1))return false;
-        *this={t,a,b,c,int(n),h==1};return true;
-    }
-};
 struct Observer {
     winrt::com_ptr<IDirectInput8W> api;
     winrt::com_ptr<IDirectInputDevice8W> stick,flight;
@@ -134,7 +120,8 @@ struct Observer {
             previousZoom=0;flightOnline=false;
         }
         char packet[128];
-        int n=snprintf(packet,sizeof packet,"V3 %.6f %.5f %.5f %d %d",t,yaw,pitch,active?zoom:0,token);
+        // The image mode tells Arma which thermal look to render for this camera.
+        int n=snprintf(packet,sizeof packet,"V3 %.6f %.5f %.5f %d %d %d",t,yaw,pitch,active?zoom:0,token,std::clamp(mode,0,2));
         auto dest=canopy::local(49731);
         sendto(socket,packet,n,0,(sockaddr*)&dest,sizeof dest);
         sending=active;lastSend=t;

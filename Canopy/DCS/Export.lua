@@ -18,9 +18,11 @@ local GUN = {
     heartbeat = 1.0,            -- seconds between idle packets so Arma knows the current total
 }
 local gun = {}
+local page = {}
 
 function LuaExportStart()
     count, failed, last = 0, false, -1
+    page = {at = -10, shown = 0, match = -1, text = {}, dumped = 0, error = false}
     gun = {fired = 0, shells = nil, repeatLeft = 0, sent = -10, conv = 0, convAt = -10,
         lastLog = -10, probeAt = -10, missing = false, error = false, track = nil, evidence = 0}
     package.path = package.path .. ";.\\LuaSocket\\?.lua"
@@ -181,10 +183,72 @@ local function gunSample()
     gun.repeatLeft = gun.repeatLeft - 1
 end
 
+-- Opens the right MFCD camera when a cockpit display shows the TGP page in A-G.
+-- DCS exposes each display's text through list_indication. The tokens below are a first
+-- guess at the A-10C II TGP page. Every change of display text is written to the DCS log
+-- as "page <n>", so one flight shows the real text and the right MFCD's number.
+local PAGE = {
+    port = 49732,
+    every = 0.2,               -- seconds between checks
+    index = nil,               -- list_indication number of the right MFCD once known; nil checks every display
+    last = 24,                 -- highest display number searched
+    need = {"A-G"},            -- every one of these must appear
+    any = {"WHOT", "BHOT", "CCD"}, -- and at least one of these
+    dumps = 300,               -- display texts logged per flight at most
+}
+
+local function words(text)
+    local set = {}
+    for line in text:gmatch("[^\n]+") do
+        local trimmed = line:match("^%s*(.-)%s*$")
+        if trimmed ~= "" then set[trimmed] = true end
+        for w in line:gmatch("%S+") do set[w] = true end
+    end
+    return set
+end
+
+local function isTargetingPod(set)
+    for _, w in ipairs(PAGE.need) do if not set[w] then return false end end
+    for _, w in ipairs(PAGE.any) do if set[w] then return true end end
+    return false
+end
+
+local function pageSample()
+    local now = clock()
+    if now - page.at < PAGE.every then return end
+    page.at = now
+    local shown, match = 0, -1
+    if list_indication then
+        local first, final = PAGE.index or 0, PAGE.index or PAGE.last
+        for i = first, final do
+            local ok, text = pcall(list_indication, i)
+            text = ok and type(text) == "string" and text or ""
+            if text ~= page.text[i] then
+                page.text[i] = text
+                if page.dumped < PAGE.dumps and text ~= "" then
+                    page.dumped = page.dumped + 1
+                    report("page " .. i .. ": " .. text:gsub("%s*\n%s*", " | "):sub(1, 900))
+                end
+            end
+            if text ~= "" and shown == 0 and isTargetingPod(words(text)) then shown, match = 1, i end
+        end
+    end
+    if shown ~= page.shown or match ~= page.match then
+        report(string.format("tgp camera %s (display %d)", shown == 1 and "open" or "closed", match))
+        page.shown, page.match = shown, match
+    end
+    udp:sendto(string.format("P1 %.6f %d %d", now, shown, match), "127.0.0.1", PAGE.port)
+end
+
 function LuaExportAfterNextFrame()
     if not udp or failed then return end
     local ok,err = pcall(sample)
     if not ok then failed = true; report(tostring(err)) end
+    -- Page detection is independent too. Without it the keyboard toggle still works.
+    if not page.error then
+        ok,err = pcall(pageSample)
+        if not ok then page.error = true; report("page detection stopped " .. tostring(err)) end
+    end
     -- The gun is independent: an error here never stops the camera.
     if not gun.error then
         ok,err = pcall(gunSample)

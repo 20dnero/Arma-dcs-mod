@@ -51,7 +51,7 @@ static void dispatch(char* out,int size,const char* cmd){
     }
     if(!strcmp(cmd,"view")){
         if(size>=96 && observer.active(now()))
-            snprintf(out,size,"[%.5f,%.5f,%.0f,%.0f]",observer.yaw,observer.pitch,observer.zoom,observer.token);
+            snprintf(out,size,"[%.5f,%.5f,%.0f,%.0f,%.0f]",observer.yaw,observer.pitch,observer.zoom,observer.token,observer.mode);
         else snprintf(out,size,"[]");
         return;
     }

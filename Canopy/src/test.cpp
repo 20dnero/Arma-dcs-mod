@@ -2,6 +2,7 @@
 #define CANOPY_CAMERA_PORT 49741
 #define CANOPY_GUN_PORT 49744
 #include "extension.cpp"
+#include "pages.h"
 #include <cstdlib>
 #include <string>
 #include <numbers>
@@ -105,12 +106,61 @@ int main(){
     }
     char one[1]={1};RVExtension(one,1,"eye");require(!one[0],"short response buffer");
     gunChecks();
+    {
+        ViewFeedback v;auto n=now();
+        require(v.parse("R3 4 0 1 0 1",n)&&v.pinned&&v.range==-1,"camera feedback without a point");
+        require(v.parse("R3 4 0 1 0 1 4234.57 123.4 10523.4 1.45673e+004",n)&&fabs(v.range-4234.57)<1e-9&&fabs(v.north-14567.3)<1e-9,"camera feedback with the held point");
+        require(v.parse("R3 4 0 1 0 0 -1 0 0 0",n)&&!v.pinned&&v.range==-1,"no point while slewing");
+        require(!v.parse("R3 4 0 1 0 1 4234 123",n)&&!v.parse("R3 4 0 1 0 1 -5 0 0 0",n)&&!v.parse("R3 4 0 1 0 1 1 0 0 0 9",n),"invalid point data");
+    }
+    {
+        require(rangeText(4234)=="2.3NM"&&rangeText(-1)=="--.-NM"&&rangeText(1e6)=="99.9NM","range text");
+        require(gridText(10523.4,14567.6)=="E10523 N14568"&&gridText(-5,1e7)=="E00000 N99999","grid text");
+        require(heightText(123)=="EL 404FT","height text");
+        for(char c:std::string_view("STBYA-GWHOTBHOTCCDSTATDSMSTGPTADMSGNAROWIDEXFOCUSGAININRAREAHOTASOFFELFTNME0123456789.-: "))
+            require(glyph(c)!=nullptr,"glyph for every page character");
+        Canvas c(512,512);TgpPage page;
+        drawTgp(c,page);
+        require(c.alpha(256,256)==0,"open crosshair centre");
+        require(c.alpha(316,256)>.99f&&c.red(316,256)>.99f,"crosshair arm");
+        require(c.alpha(316,258)>.5f&&c.red(316,258)<.2f,"dark outline beside the arm");
+        require(c.alpha(256-33,256+40)==0,"no track brackets while slewing");
+        bool amber=false;
+        for(int y=390;y<420;y++)for(int x=200;x<312;x++)amber|=c.red(x,y)>.9f&&c.rgba[(y*512+x)*4+2]<.4f;
+        require(!amber,"no controller warning while online");
+        page.area=true;page.online=false;drawTgp(c,page);
+        require(c.alpha(256-33,256+40)>.99f,"area track brackets");
+        for(int y=390;y<420;y++)for(int x=200;x<312;x++)amber|=c.red(x,y)>.9f&&c.rgba[(y*512+x)*4+2]<.4f;
+        require(amber,"controller warning in amber");
+        std::vector<uint32_t> px;c.pack(px);
+        require(px[256*512+316]==0xFFFFFFFFu&&px[256*512+256]==0,"premultiplied BGRA texture");
+        // Pod position box: the dot sits on the aircraft cross at zero and moves right and down.
+        page.aimed=true;drawTgp(c,page);
+        float ax=44+96*.5f,ay=512-140+56*.25f;
+        require(c.alpha(int(ax),int(ay))>.99f,"pod dot on the nose");
+        page.azimuth=90;page.elevation=-60;drawTgp(c,page);
+        require(c.alpha(int(44+96*.75f),int(512-140+56*.75f))>.99f,"pod dot right and down");
+    }
+    {
+        PageState page;auto n=now();
+        require(page.state(n)==-1,"page unknown before DCS reports");
+        require(page.parse("P1 "+std::to_string(n)+" 1 6",n)&&page.state(n)==1&&page.display==6,"TGP page shown");
+        require(!page.parse("P1 "+std::to_string(n-.01)+" 0 6",n)&&page.state(n)==1,"older page report ignored");
+        require(!page.parse("P1 "+std::to_string(n)+" 2 6",n)&&!page.parse("P1 "+std::to_string(n)+" 1 6.5",n)
+            &&!page.parse("P1 "+std::to_string(n)+" 1 6 x",n)&&!page.parse("P1 "+std::to_string(n-1)+" 0 -1",n),"invalid page reports");
+        require(page.parse("P1 "+std::to_string(n+.01)+" 0 -1",n)&&page.state(n)==0,"TGP page closed");
+        require(page.state(n+2)==-1,"silent export returns control to the keyboard");
+    }
     auto stamp=std::to_string(now());
     sendLocal("V3 "+stamp+" 60 -22 8 42");
     Sleep(5);require(call("eye")=="[]","independent view never changes eye");
-    require(call("view")=="[60.00000,-22.00000,8,42]","free camera");
+    require(call("view")=="[60.00000,-22.00000,8,42,2]","free camera, CCD when no mode is sent");
     sendLocal("V3 "+stamp+" 0 91 5 42");Sleep(5);call("eye");
-    require(call("view")=="[60.00000,-22.00000,8,42]","invalid view ignored");
+    require(call("view")=="[60.00000,-22.00000,8,42,2]","invalid view ignored");
+    sendLocal("V3 "+std::to_string(now())+" 60 -22 8 42 1");Sleep(5);call("eye");
+    require(call("view")=="[60.00000,-22.00000,8,42,1]","black-hot request");
+    sendLocal("V3 "+std::to_string(now())+" 60 -22 8 42 3");Sleep(5);call("eye");
+    require(call("view")=="[60.00000,-22.00000,8,42,1]","unknown image mode ignored");
     sendLocal("V3 "+std::to_string(now())+" 0 0 0 0");Sleep(5);call("eye");
     require(call("view")=="[]","camera off");
     require(!ObserverView{1,0,0,1}.active(1.5),"camera timeout");

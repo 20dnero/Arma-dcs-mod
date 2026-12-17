@@ -28,7 +28,7 @@ local function check(ok,what) if not ok then error("FAILED "..what,2) end print(
 step(); check(#guns()==1 and parse(guns()[1])[2]=="0","heartbeat with zero total")
 local outside,screen
 for _,s in ipairs(sent) do
-    if s.p==49731 then outside=s.m elseif s.p==49732 then screen=s.m end
+    if s.p==49731 then outside=s.m elseif s.p==49732 and s.m:sub(1,3)=="C1 " then screen=s.m end
 end
 check(outside and not outside:find("|",1,true) and screen:sub(1,#outside)==outside,"outside stream unchanged")
 check(screen:find("|D2 0.150000 0.000000 0.000000",1,true),"right display default eye")
@@ -63,4 +63,26 @@ step(); check(table.concat(logs,"\n"):find("gun stopped") ~= nil,"gun error isol
 local c=0 for _,s in ipairs(sent) do if s.p==49731 then c=c+1 end end
 local before=c; step(); c=0 for _,s in ipairs(sent) do if s.p==49731 then c=c+1 end end
 check(c==before+1,"camera continues after gun error")
+-- TGP page detection. The fake displays use the list_indication layout of named elements.
+local function pages() local p={} for _,s in ipairs(sent) do if s.p==49732 and s.m:sub(1,3)=="P1 " then p[#p+1]=parse(s.m) end end return p end
+local function screenText(...) local t={"-----------------------------------------"}
+  for _,w in ipairs({...}) do t[#t+1]="label"; t[#t+1]=w end return table.concat(t,"\n").."\n" end
+local displays={}
+list_indication=function(i) return displays[i] or "" end
+local function settle() for i=1,15 do step() end return pages()[#pages()] end
+local p=settle(); check(p[3]=="0" and p[4]=="-1","closed without a TGP page")
+displays[4]=screenText("TAD","DSMS","MSG"); displays[6]=screenText("STBY","A-G","A-A","WHOT")
+p=settle(); check(p[3]=="1" and p[4]=="6","opens on a TGP page with A-G")
+displays[6]=screenText("STAT","TGP","MSG")
+p=settle(); check(p[3]=="0","closes when the page changes")
+displays[6]=screenText("A-G","CCD","NARO")
+p=settle(); check(p[3]=="1","CCD also counts")
+displays[6]=screenText("A-A","WHOT")
+p=settle(); check(p[3]=="0","air-to-air does not open")
+check(table.concat(logs,"\n"):find("page 6: ",1,true) and table.concat(logs,"\n"):find("tgp camera open (display 6)",1,true),"display text and decisions logged")
+list_indication=function(i) if i==3 then error("bad display") end return displays[i] or "" end
+displays[6]=screenText("A-G","WHOT")
+p=settle(); check(p[3]=="1","one failing display does not stop detection")
+list_indication=nil
+p=settle(); check(p[3]=="0","no list_indication keeps the camera closed")
 print("PASS")

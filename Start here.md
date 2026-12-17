@@ -13,12 +13,13 @@ This local single-player bridge pairs the DCS A-10C II with Arma 3 on Altis. DCS
 
 | Shortcut | Function |
 | --- | --- |
-| Ctrl + Alt + F8 | Toggle the independent camera on the right MFCD (off at startup) |
+| TGP page in A-G | Opens the independent camera on the right MFCD. Leaving the page or A-G closes it. Not yet flown. |
+| Ctrl + Alt + F8 | Toggle the independent camera by hand. Overrides the page until it changes again. |
 | X-56 DMS Forward / Aft | Zoom in / out. Hold to repeat. |
 | Warthog China Hat Forward | Toggle wide / narrow while keeping the zoom step |
 | Warthog China Hat Aft | Return to aircraft-forward view |
 | Ctrl + Alt + F7 | Cycle the three zoom steps |
-| Ctrl + Alt + F6 | Cycle grayscale / inverted / natural color |
+| Ctrl + Alt + F6 | Cycle WHOT / BHOT / CCD. WHOT and BHOT are Arma's own thermal imaging. CCD is black-and-white visible light. |
 | Ctrl + Alt + F11 | Toggle the borderless game window while connected |
 | Ctrl + Alt + F9 | Hide or show the composited image |
 | Ctrl + Alt + F10 | End only the compositor. Reconnect from the launcher to resume. |
@@ -46,7 +47,7 @@ The revised mode retains both DCS cockpit and exterior model pixels. Look over e
 
 **Cannon.** With master arm on and the gun armed in DCS, firing the GAU-8 also sends matching 30 mm rounds into Altis. They hit Arma objects. Disable unlimited ammunition in DCS, because the bridge counts the rounds DCS fires. Aim may need calibration on the first flights. See the cannon section of the [test notes](Canopy/Tests.md).
 
-**Independent camera.** In the revised view, look at the right MFCD and press Ctrl + Alt + F8 while DCS is focused. Press again to return to the DCS page. If that shortcut is unavailable, hold Ctrl + Shift + F8 briefly. Pan using the Warthog throttle mini-stick. It follows the nose until you pan. Center it for 80 ms to hold a fixed spot on the first visible surface within 8.5 km. LCK confirms the hold. Moving objects can leave the spot. If no surface is found the view keeps its direction. Pan again to release. Wide mode provides 1×, 2× and 4×. Narrow provides 2×, 4× and 8×. The green diamond shows the center direction in the forward view. An arrow near the edge points toward an off-axis view. These are Canopy overlays on the DCS image. The settings are a one-time copy of JOY_X and JOY_Y (3% deadzone, 30% curvature, 100% X and 30% Y saturation, centered and uninverted). Response is approximate. Both applications can receive these axes. Canopy draws the video over the right glass. The underlying DCS page stays active, so clicks still go to DCS. A fresh flight is required after updating the cockpit export. The two monochrome looks use visible imagery. While open, roughly one in four Arma frames supplies the panel. Close it to restore full outside cadence.
+**Independent camera.** Select the TGP page on the right MFCD and put the pod in A-G. The camera opens over the right MFCD. Or look at the right MFCD and press Ctrl + Alt + F8 while DCS is focused. Press again to return to the DCS page. If that shortcut is unavailable, hold Ctrl + Shift + F8 briefly. Pan using the Warthog throttle mini-stick. It follows the nose until you pan. Center it for 80 ms to hold a fixed spot on the first visible surface within 8.5 km. LCK confirms the hold. Moving objects can leave the spot. If no surface is found the view keeps its direction. Pan again to release. Wide mode provides 1×, 2× and 4×. Narrow provides 2×, 4× and 8×. The green diamond shows the center direction in the forward view. An arrow near the edge points toward an off-axis view. These are Canopy overlays on the DCS image. The settings are a one-time copy of JOY_X and JOY_Y (3% deadzone, 30% curvature, 100% X and 30% Y saturation, centered and uninverted). Response is approximate. Both applications can receive these axes. Canopy draws the video over the right glass. The underlying DCS page stays active, so clicks still go to DCS. A fresh flight is required after updating the cockpit export. The two monochrome looks use visible imagery. While open, roughly one in four Arma frames supplies the panel. Close it to restore full outside cadence.
 
 The native flight starts at about 850 m over open water on the Caucasus map. Arma starts west of the Altis airfield. One meter of motion maps to one meter in Arma. **Arma terrain has no physical collision with the aircraft.** Stay clear visually. The cockpit maps, navigation, lighting, physical ground and air data still come from DCS. You can fly beyond the island. The scenario adds no AI traffic or multiplayer integration.
 
