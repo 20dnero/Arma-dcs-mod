@@ -1,6 +1,6 @@
 # Canopy | Flight bridge handoff
 
-This is the working flight-only version of Canopy. The pilot flies the native DCS A-10C II in an airborne single-player mission while Arma 3 renders Altis outside the canopy. Continue from this version and keep a copy that can be launched for comparison. The package excludes all later experimental branches.
+This is the flight-tested right MFCD camera build of Canopy. The pilot flies the native DCS A-10C II in an airborne single-player mission while Arma 3 renders Altis outside the canopy. Continue from this version and keep a copy that can be launched for comparison. The earlier flight-only build remains available in GitHub history at c3fec38.
 
 ## What the pilot confirmed
 
@@ -22,7 +22,7 @@ Read Start here.md for operation, recovery and shortcuts. Read Canopy/Tests.md f
 | Transport | Canopy/src/pose.h and extension.cpp | Validate local numeric packets, consume current samples and expose the Arma extension. |
 | Presentation | Canopy/src/bridge.cpp, capture.h, fullscreen.h and blend.hlsl | Capture the two windows, pair frames with camera data, reproject the view and display a click-through composite owned by DCS. |
 | Fallback | Canopy/DCS/Baseline/ | Retain the earlier windowed mask and shader for comparison. |
-| Tests | Canopy/src/test.cpp, render_test.cpp and Session.SelfTest | Check local transport, graphics and reversible staging. |
+| Tests | Canopy/src/test.cpp, render_test.cpp, export_test.lua and Session.SelfTest | Check local transport, the gun export, graphics and reversible staging. |
 
 ## Integration details worth preserving
 
@@ -30,7 +30,9 @@ Read Start here.md for operation, recovery and shortcuts. Read Canopy/Tests.md f
 2. Local UDP carries C1 pose samples to ports 49731 and 49732, Z1 zoom feedback to 49731 and A1 frame metadata to 49733. There are no remote services. The frame index wraps every 64 frames.
 3. The DCS camera request did not return usable FOV in this version. The projection captured in the rendered image supplies zoom. The Arma camera uses 9% overscan for small differences in orientation. Fast turns can exhaust the margin. Translation depends on a fresh Arma frame.
 4. The first presentation approach could render the right image in memory while the desktop showed a solid key color. Verify actual display, focus and click-through behavior if changing window ownership or presentation.
-5. DCS still computes flight over the Caucasus map. Altis has no collision or navigation link. The mask reduces exterior shading work, but the simulator still loads terrain and performs other world passes.
+5. The GAU-8 is reproduced, not shared. Export.lua sends a cumulative DCS round total with the muzzle, gun line and aircraft velocity as G1 to port 49734. The extension's `gun` command returns new bursts and init.sqf creates Arma 30 mm rounds. The first live flight (2026-12-17) showed that `LoGetSelfData` heading is already map grid, so `GUN.heading` is `"grid"`; the original convergence correction put the Arma rounds 4.3° left. The bank sign was confirmed. Muzzle offset and depression are still estimates. See the GAU-8 section of Canopy/Tests.md before changing them.
+6. The independent view uses the throttle directly in Canopy.exe. V3 carries zoom and a release token on the existing loopback camera socket. Arma holds a stationary surface point locally and returns R3 with its rendered camera direction and hold state. The X-56 DMS uses buttons 11/13, Warthog China Hat uses 11/12. Arma reserves every fourth frame while visible. Frame mark 9 selects the independent texture in route.hlsl. Only the compositor receives the D2 cockpit transform after a pipe on its C1 packet. The vertex shader selects the closest rendered orientation and projects the right MFCD in perspective. Keep the outside texture separate.
+7. DCS still computes flight over the Caucasus map. Altis has no collision or navigation link. The mask reduces exterior shading work, but the simulator still loads terrain and performs other world passes.
 
 ## Build and verification
 

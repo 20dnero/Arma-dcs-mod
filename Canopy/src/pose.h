@@ -54,13 +54,68 @@ struct Pose {
     bool fresh(double clock)const{return seq>0 && clock-t<.35 && t-clock<.1;}
 };
 struct Zoom { double time=0,hfov=0; };
-inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr){
+// G1: cumulative DCS cannon rounds with the muzzle, gun line and aircraft velocity in the Arma frame.
+struct GunSample {
+    double total=0,t=0,m[3]{},b[3]{},v[3]{};
+    bool parse(std::string_view v_){
+        if(!v_.starts_with("G1 "))return false;
+        v_.remove_prefix(3);
+        if(!number(v_,total)||!number(v_,t)||total<0||total>1e9||floor(total)!=total||t<=0)return false;
+        for(auto& x:m)if(!number(v_,x)||fabs(x)>250000)return false;
+        for(auto& x:b)if(!number(v_,x)||fabs(x)>1.01)return false;
+        for(auto& x:v)if(!number(v_,x)||fabs(x)>1500)return false;
+        double bb=b[0]*b[0]+b[1]*b[1]+b[2]*b[2];
+        return v_.empty() && fabs(bb-1)<.02;
+    }
+};
+struct Burst { int rounds=0; GunSample at; double age=0,span=0; };
+// Turns the running total into bursts. Old, repeated, reordered or restarted totals spawn nothing.
+struct GunFeed {
+    bool known=false; double total=0,t=0;
+    bool take(const GunSample& g,double clock,Burst& out){
+        if(known && g.t<=t)return false;
+        bool fresh=clock-g.t<.35 && g.t-clock<.1;
+        if(!known || g.total<total || !fresh){known=fresh||known;total=g.total;t=g.t;return false;}
+        // The GAU-8 fires about 65 rounds a second, so a burst after an idle gap is not spread over the gap.
+        double n=g.total-total, span=std::clamp(g.t-t,0.,std::min(.1,n*.02));
+        total=g.total;t=g.t;
+        if(n<=0)return false;
+        out={int(std::min(n,200.)),g,std::max(0.,clock-g.t),span};
+        return true;
+    }
+};
+// Stops once max bursts are found, so callers never drop a burst that does not fit their reply.
+template<class F> inline int drainGun(SOCKET s,GunFeed& feed,double clock,int max,F&& emit){
+    int found=0;
+    for(int i=0;i<128 && found<max;i++){
+        char buf[384];
+        int n=recv(s,buf,sizeof buf,0);
+        if(n==SOCKET_ERROR){ if(WSAGetLastError()==WSAEMSGSIZE)continue; break; }
+        GunSample g;Burst b;
+        if(g.parse({buf,size_t(n)}) && feed.take(g,clock,b)){emit(b);++found;}
+    }
+    return found;
+}
+struct ObserverView {
+    double time=0,yaw=0,pitch=0,zoom=0,token=0;
+    bool active(double t)const{return zoom>0 && fabs(t-time)<.35;}
+};
+inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,ObserverView* view=nullptr){
     bool changed=false;
     for(int i=0;i<64;i++){
         char buf[384];
         int n=recv(s,buf,sizeof buf,0);
         if(n==SOCKET_ERROR){ if(WSAGetLastError()==WSAEMSGSIZE)continue; break; }
         std::string_view msg(buf,size_t(n));
+        if(view && msg.starts_with("V3 ")){
+            msg.remove_prefix(3);
+            ObserverView v;
+            if(number(msg,v.time)&&number(msg,v.yaw)&&number(msg,v.pitch)&&number(msg,v.zoom)&&number(msg,v.token)
+                && msg.empty() && fabs(v.time-clock)<.35 && v.time>=view->time
+                && fabs(v.yaw)<=180 && fabs(v.pitch)<=90 && v.token>=0 && v.token<=99999 && floor(v.token)==v.token && (v.zoom==0||v.zoom==1||v.zoom==2||v.zoom==4||v.zoom==8))
+                *view=v;
+            continue;
+        }
         if(zoom && msg.starts_with("Z1 ")){
             msg.remove_prefix(3);
             double t,fov;

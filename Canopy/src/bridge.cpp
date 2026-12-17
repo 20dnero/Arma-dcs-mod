@@ -1,5 +1,7 @@
 #include "capture.h"
 #include "fullscreen.h"
+#include "observer.h"
+#include <share.h>
 #include <array>
 #include <numbers>
 using namespace canopy;
@@ -28,6 +30,27 @@ struct Link {
     double hfov=0,lastSent=0,viewTime=0,seq=0;
     int current=-1,feedback=0;
     State state;
+    ViewFeedback feedbackView;
+    double glassTime=0;
+    void readEye(double t){
+        for(int i=0;i<64;i++){
+            char bytes[512];
+            int n=recv(eye,bytes,sizeof bytes,0);
+            if(n==SOCKET_ERROR)break;
+            std::string_view packet(bytes,size_t(n));
+            auto cut=packet.find('|');
+            Pose next;
+            if(!next.parse(packet.substr(0,cut),t)||(pose.fresh(t)&&next.t<=pose.t))continue;
+            pose=next;
+            CockpitFrame frame;
+            if(cut==packet.npos || !frame.read(packet.substr(cut+1),pose)){
+                glassTime=0;continue;
+            }
+            if(t-glassTime>.25)for(auto& entry:state.glass)entry={};
+            for(int k=7;k>0;k--)state.glass[k]=state.glass[k-1];
+            state.glass[0]=frame;glassTime=t;
+        }
+    }
     Link(){
         WSADATA ws{}; if(WSAStartup(MAKEWORD(2,2),&ws))throw std::runtime_error("Winsock failed");
         eye=openPort(49732);info=openPort(49733);
@@ -45,10 +68,11 @@ struct Link {
         state.control[2]=float(tan(.5*f*rad));
     }
     void update(double t){
-        drain(eye,pose,t);
+        readEye(t);
         for(int i=0;i<128;i++){
             char buf[400];int n=recv(info,buf,sizeof buf,0);if(n<0)break;
             std::string_view v(buf,size_t(n));
+            if(v.starts_with("R3 ")){feedbackView.parse(v,t);continue;}
             if(!v.starts_with("A1 "))continue;
             v.remove_prefix(3);double val[10]{};bool ok=true;
             for(auto& x:val)if(!number(v,x)){ok=false;break;}
@@ -67,7 +91,7 @@ struct Link {
 struct Meter {
     struct Slot{com_ptr<ID3D11Texture2D> buf;bool busy=false;};
     Slot ring[4];int write=0;
-    int good=0,bad=0,marks=0,tag=-1;
+    int good=0,bad=0,marks=0,tag=-1,observers=0;
     double values[9]{},delta=0;
     void measure(Gpu& g,Capture& d,Capture& a,Link& l,double t){
         auto ctx=g.ctx.get();
@@ -84,12 +108,14 @@ struct Meter {
                 values[k]=(double(b[2])*256+b[1])/65535.;
             }
             auto b=bytes+m.RowPitch+2*4;
-            tag=-1;
+            tag=-1;bool observer=false;
             if(b[6*20+2]>200&&b[7*20+2]<50){
+                observer=b[9*20+2]>128;observers+=observer;
                 tag=0;for(int i=0;i<6;i++)tag|=int(b[i*20+2]>128)<<i;
                 ++marks;
             }
             ctx->Unmap(r.buf.get(),0);r.busy=false;
+            if(observer)tag=-1; // an observer frame carries no outside camera
             if(ok&&fabs(values[0]-.25)<.0001&&values[1]>.01&&values[1]<1){
                 ++good;l.zoom(t,2*atan(values[1]*4)/rad);
                 double dot=0;auto& view=l.state.views[tag<0?64:tag];
@@ -99,8 +125,8 @@ struct Meter {
         }
         auto& r=ring[write];
         if(r.busy)return;
-        if(!r.buf)r.buf=g.texture(40,2,true);
-        D3D11_BOX first{96,3,0,105,4,1},second{96,2,0,136,3,1};
+        if(!r.buf)r.buf=g.texture(64,2,true);
+        D3D11_BOX first{96,3,0,105,4,1},second{96,2,0,151,3,1};
         ctx->CopySubresourceRegion(r.buf.get(),0,0,0,0,d.tex.get(),0,&first);
         ctx->CopySubresourceRegion(r.buf.get(),0,0,1,0,a.tex.get(),0,&second);
         r.busy=true;write=(write+1)%4;
@@ -109,9 +135,20 @@ struct Meter {
 int run(int argc,wchar_t** argv) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    if(argc==2 && !wcscmp(argv[1],L"--check-camera")){
+        Observer o;
+        o.window=CreateWindowW(L"STATIC",L"Canopy input check",WS_POPUP,0,0,1,1,nullptr,nullptr,nullptr,nullptr);
+        double x=0,y=0;
+        bool ok=o.window&&o.poll(now(),x,y);
+        printf("Warthog connected=%d filtered axes %.4f %.4f\n",int(ok),x,y);
+        printf("X56 connected=%d\n",int(o.flightOnline));
+        if(o.flight)o.flight->Unacquire();
+        if(o.stick)o.stick->Unacquire();
+        DestroyWindow(o.window);return ok?0:2;
+    }
     if(!cap::GraphicsCaptureSession::IsSupported())throw std::runtime_error("Windows Graphics Capture unavailable");
     const auto root=fs::absolute(argv[0]).parent_path().parent_path();
-    auto shader=root/L"src"/L"blend.hlsl";
+    auto shader=root/L"src"/L"blend.hlsl",routing=root/L"src"/L"route.hlsl";
     bool diag=false,warp=true,check=false,full=false;
     double limit=0;
     for(int i=1;i<argc;i++){
@@ -129,7 +166,7 @@ int run(int argc,wchar_t** argv) {
         else if(arg==L"--seconds"&&i+1<argc)limit=_wtof(argv[++i]);
     }
     setvbuf(stdout,nullptr,_IONBF,0);
-    if(check){Gpu gpu;Display show(gpu,shader);puts("D3D11 device, WGC support, shader compilation and swap chain OK.");return 0;}
+    if(check){Gpu gpu;Router testRouter(gpu,routing);Display show(gpu,shader);puts("D3D11 device, WGC support, shader compilation and swap chain OK.");return 0;}
     puts("Canopy | Altis  -  waiting for DCS.Canopy and Arma 3. Ctrl+Alt+F9 toggles the view. Ctrl+Alt+F10 exits Canopy.");
     Games games;auto start=now();
     while(!(games.a&&games.d)){
@@ -138,7 +175,7 @@ int run(int argc,wchar_t** argv) {
     }
     Borderless mode(games.d);
     if(full)mode.set(true);
-    Link l;Gpu gpu;Display display(gpu,shader,games.d);
+    Link l;Gpu gpu;Display display(gpu,shader,games.d);Router router(gpu,routing);
     winrt::handle wake(CreateEventW(nullptr,FALSE,FALSE,nullptr));
     Capture d(gpu,games.d,wake.get()),a(gpu,games.a,wake.get());
     Meter meter;
@@ -146,6 +183,25 @@ int run(int argc,wchar_t** argv) {
     RegisterHotKey(display.wnd,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F9);
     RegisterHotKey(display.wnd,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F10);
     RegisterHotKey(display.wnd,3,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F11);
+    Observer observer;observer.window=display.wnd;
+    bool revised=shader.parent_path().filename()==L"src";
+    observer.open=false;
+    bool fallbackDown=false;
+    DWORD gamePID=0;
+    GetWindowThreadProcessId(games.d,&gamePID);
+    auto focused=[&](){
+        DWORD pid=0;
+        GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+        return gamePID!=0 && pid==gamePID;
+    };
+    auto toggle=[&](){
+        observer.open=!observer.open;
+        if(observer.open)observer.reset();
+        printf("Camera requested=%d\n",int(observer.open));
+    };
+    if(revised)for(int id=4;id<=6;++id)
+        if(!RegisterHotKey(display.wnd,id,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F8-(id-4)))
+            fprintf(stderr,"Camera hotkey Ctrl+Alt+F%d unavailable\n",12-id);
     double last=now(),begin=last,live=0,prior=0;
     int frames=0,shots=0;
     std::vector<double> gaps;
@@ -156,15 +212,27 @@ int run(int argc,wchar_t** argv) {
             if(msg.message==WM_QUIT || (msg.message==WM_HOTKEY&&msg.wParam==2))exit=true;
             if(msg.message==WM_HOTKEY&&msg.wParam==1)enabled=!enabled;
             if(msg.message==WM_HOTKEY&&msg.wParam==3)mode.set(!mode.active);
+            if(msg.message==WM_HOTKEY && focused()){
+                if(msg.wParam==4)toggle();
+                if(msg.wParam==5 && observer.open)observer.setZoom((observer.stepIndex+1)%3);
+                if(msg.wParam==6 && observer.open)observer.mode=(observer.mode+1)%3;
+            }
             TranslateMessage(&msg);DispatchMessageW(&msg);
         }
         double t=now();if(limit>0&&t-begin>=limit)break;
         l.update(t);
-        bool fresh=d.get();a.get();
+        bool fresh=d.get();
+        if(a.get())router.route(a.view.get(),a.width,a.height);
         bool allowed=enabled && IsWindowVisible(games.d) && !IsIconic(games.d) && !IsIconic(games.a) &&
                      t-d.last<.55 && t-a.last<.55 && t-l.viewTime<.55 && l.seq>0;
+        bool inGame=focused();
+        bool fallback=revised && (GetAsyncKeyState(VK_CONTROL)&0x8000) &&
+            (GetAsyncKeyState(VK_SHIFT)&0x8000) && (GetAsyncKeyState(VK_F8)&0x8000);
+        if(fallback && !fallbackDown && inGame)toggle();
+        fallbackDown=fallback;
+        observer.tick(t,l.eye,allowed && inGame && t-l.glassTime<.25,l.state.glass[0],l.feedbackView);
         if(!allowed)display.show(false);
-        if(fresh && d.view && a.view){
+        if(fresh && d.view && a.view && router.outside()){
             meter.measure(gpu,d,a,l,t);
             if(allowed){
                 if(!live)live=t;
@@ -173,7 +241,16 @@ int run(int argc,wchar_t** argv) {
                     shot=L"flight-"+std::to_wstring(++shots)+L".png";
                 }
                 display.show(true);
-                display.render(d,a,l.state,shot);
+                auto& panel=l.state.panel;
+                panel[2]=observer.open && t-l.glassTime<.25?1.f:0.f;panel[3]=float(a.height)/a.width;
+                l.state.style[0]=float(observer.mode);l.state.style[1]=float(observer.zoom);
+                l.state.style[2]=observer.online?1.f:0.f;
+                auto& feed=l.feedbackView;
+                auto& cue=l.state.direction;
+                cue[0]=float(feed.x);cue[1]=float(feed.y);cue[2]=float(feed.z);
+                cue[3]=observer.sending && t-feed.time<.4 ? (feed.pinned?2.f:1.f) : 0.f;
+                l.state.style[3]=observer.narrow?1.f:0.f;
+                display.render(d,router.outside(),router.observer(),l.state,shot);
                 ++frames;
                 if(diag && !shot.empty() && GetForegroundWindow()==games.d){
                     DwmFlush();
@@ -196,16 +273,23 @@ int run(int argc,wchar_t** argv) {
         }
         if(t-last>=2){
             double span=t-last;
+            if(FILE* status=_fsopen("camera.log","a",_SH_DENYWR)){
+                fprintf(status,"%.1fs panel=%d focus=%d allowed=%d sending=%d stick=%d camera=%.1f/s output=%.1f/s zoom=%dx yaw=%.2f pitch=%.2f x56=%d narrow=%d forward=%d pin=%d feedback=%d glass=%d eye=%.4f,%.4f,%.4f\n",
+                    t-begin,int(observer.open),int(inGame),int(allowed),int(observer.sending),int(observer.online),
+                    meter.observers/span,frames/span,observer.zoom,observer.yaw,observer.pitch,int(observer.flightOnline),int(observer.narrow),int(observer.forward),int(l.state.direction[3]==2),int(l.state.direction[3]>0),int(t-l.glassTime<.25),
+                    l.state.glass[0].look[3],l.state.glass[0].right[3],l.state.glass[0].up[3]);
+                fclose(status);
+            }
             std::sort(gaps.begin(),gaps.end());
             auto pct=[&](size_t p){return gaps.empty()?0.:gaps[(gaps.size()-1)*p/100];};
             auto& m=l.state.views[64];
-            printf("%.2f output=%.1f dcs=%.1f altis=%.1f SQF=%.1f gap50/95=%.1f/%.1fms seq=%.0f/%.0f hfov=%.2f meta=%d/%d tag=%d/%d tx=%.4f/%.4f turn=%.2f visible=%d\n",
+            printf("%.2f output=%.1f dcs=%.1f altis=%.1f SQF=%.1f gap50/95=%.1f/%.1fms seq=%.0f/%.0f hfov=%.2f meta=%d/%d tag=%d/%d tx=%.4f/%.4f turn=%.2f visible=%d observer=%.1f/s zoom=%.0f\n",
                 t-begin,frames/span,d.count/span,a.count/span,l.feedback/span,pct(50),pct(95),
-                l.pose.seq,l.seq,l.hfov,meter.good,meter.bad,meter.marks,meter.tag,meter.values[1]*4,m.d[3],meter.delta,int(display.visible));
+                l.pose.seq,l.seq,l.hfov,meter.good,meter.bad,meter.marks,meter.tag,meter.values[1]*4,m.d[3],meter.delta,int(display.visible),meter.observers/span,l.state.style[1]);
             if(diag)printf(" cam %.4f %.4f %.4f %.4f %.4f %.4f  vs  %.4f %.4f %.4f %.4f %.4f %.4f  stamp %.5f ty=%.5f\n",
                 2*meter.values[3]-1,2*meter.values[4]-1,2*meter.values[5]-1,2*meter.values[6]-1,2*meter.values[7]-1,2*meter.values[8]-1,
                 m.d[0],m.d[1],m.d[2],m.u[0],m.u[1],m.u[2],meter.values[0],meter.values[2]*4);
-            gaps.clear();l.feedback=frames=a.count=d.count=meter.good=meter.bad=meter.marks=0;last=t;
+            gaps.clear();l.feedback=frames=a.count=d.count=meter.good=meter.bad=meter.marks=meter.observers=0;last=t;
         }
     }
     display.show(false);puts("Canopy closed.");return 0;

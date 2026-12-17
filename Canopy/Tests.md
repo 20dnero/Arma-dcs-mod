@@ -40,6 +40,7 @@ The [timing data](timing.csv) covers 148 intervals, about five minutes, with a v
 
 - The revised launcher staged 1600 × 900 and 3440 × 1440 configurations in temporary directories. It restored both source files byte-for-byte, preserved simulated third-party changes, protected an unrelated mission and generated the same Arma scenario hash as the live flight.
 - The x64 extension passed 40 local transport, parsing, stale packet, ordering, zoom and projection checks.
+- The cannon additions are described under [GAU-8 cannon](#gau-8-cannon-not-yet-flown).
 - Direct3D 11 WARP ran the revised shader inserts inside a controlled test shader, then ran the shipping compositor. The tests covered separate cockpit and aircraft-model surfaces, the sky and water replacement, green HUD emissions, frame selection, 5° of rotation and a twofold change of the projection tangent.
 - A further 1,024 synthetic edge samples tested residual color on four neutral cockpit tones at different levels of subpixel coverage. The graphics check passed. This test cannot establish visibility of every aircraft surface or the operation of the separate F2 view.
 
@@ -50,6 +51,46 @@ DCS loads an isolated `-w DCS.Canopy` profile. The launcher builds its own missi
 The Lua export sends the final eye, including translation and rotation, to loopback ports 49731 and 49732. DCS north/up/east coordinates are reordered to Arma east/north/up at a fixed origin. The [Arma extension API](https://community.bistudio.com/wiki/callExtension) returns the freshest validated numeric sample. An EachFrame handler calls setPosASL and setVectorDirAndUp. The [camera zoom command](https://community.bistudio.com/wiki/camSetFov) uses the measured profile scale from [getResolution](https://community.bistudio.com/wiki/getResolution). The Arma camera renders a 9% extra projection margin. A frame mark associates each captured image with its measured camera on loopback port 49733. The shader corrects orientation and projection against the current DCS image. Very fast rotations can exceed the margin. Spatial motion still depends on a fresh Arma render.
 
 The compositor uses [Windows Graphics Capture for individual windows](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow), a D3D11 shader and an owned click-through display. The first presentation path could produce a valid image in memory while the monitor still showed pink. The working version uses an owned layered window and a blit presentation path. No executable injection, driver, network service, security exception or integrity workaround is used.
+
+## GAU-8 cannon (not yet flown)
+
+DCS fires the gun. Arma only reproduces the rounds. `Export.lua` reads the A-10C II cannon counter from `LoGetPayloadInfo().Cannon.shells` each frame. Rounds are counted only when DCS actually fires them, so master arm, gun arming, spin-up and an empty drum behave as in DCS. A rearm raises the counter and spawns nothing. **DCS unlimited ammunition stops the counter and therefore the Arma rounds.**
+
+While the total changes, and for three frames afterwards, the export sends `G1 total time muzzle(3) gunline(3) velocity(3)` in the Arma frame to loopback port 49734. An idle packet follows every second. Because the total is cumulative, a lost or repeated datagram cannot duplicate rounds. The extension's `gun` command turns new totals into bursts. It ignores old, reordered or restarted totals and consumes packets older than 0.35 s without spawning them. It returns only as many bursts as fit Arma's reply buffer and keeps the rest for the next frame.
+
+A separate EachFrame handler in `init.sqf` creates one Arma round per DCS round. It uses the first available class of `Gatling_30mm_HE_Plane_CAS_01_F`, `B_30mm_HE_Tracer_Red` and `B_30mm_HE`. Each round starts with the aircraft velocity plus 1,010 m/s along the gun line. Rounds within one DCS frame are spread evenly over that frame and advanced for the link delay, so a burst forms a stream instead of clumps. Arma then handles flight, impacts and damage. At most 40 rounds are created in one Arma frame. `CB_gunStride` can thin the stream.
+
+The gun line uses the aircraft attitude, not the pilot's eye. `LoGetSelfData` gives heading, pitch and bank. The heading is treated as true north and corrected to the map grid by the local convergence from `LoLoCoordinatesToGeoCoordinates`. That correction is about 4° at the air start, which would put rounds about 70 m off at 1 km. The muzzle offset, 2° gun depression, heading convention and bank sign are first estimates at the top of `Export.lua`.
+
+Checks performed without the simulators:
+
+- 66 new extension checks cover packet validation, baselines, repeats, reordering, restarts, stale packets, live loopback bursts, reply-buffer limits and isolation from the camera port. The whole suite passed on Linux through a small Winsock shim. The MinGW Windows build compiled cleanly. MSVC and Wine were not available.
+- `src/export_test.lua` runs `Export.lua` against a fake DCS API. It checks the counter, repeats, rearm, convergence, depression, bank direction, muzzle offset, axis mapping and that a gun error never stops the camera export.
+
+### First live gun test
+
+1. Rebuild with `Build.cmd`. The included `CanopyEye_x64.dll` predates the gun and ignores it safely.
+2. Fly level, then bank both ways. The DCS log should show `gun cal` lines. With `GUN.heading = "true"`, `grid` should match `track` within the sideslip. If `heading` matches `track` better, set `GUN.heading = "grid"`. A positive `bank_turn_evidence` confirms the bank sign. If it grows negative, set `GUN.bankSign = -1`.
+3. Fire short bursts. The Arma RPT should report `CANOPY gun ammo=` with a class name and rising `gun_fired` and `gun_spawned`. Note whether the DCS log shows `gun probe` positions. If it does, a later version can fit the muzzle and gun line to DCS's own rounds.
+4. Strafe a distinct Altis object at 1,000 to 1,500 m with the CCIP gun cross on it. Rounds high or low point to depression or ballistics. A constant left or right error points to heading. An error that changes with bank points to the bank sign. Adjust `GUN` in `Export.lua`, or `CB_gunSpeed` in `init.sqf`. Both are read again when a flight starts.
+
+### Result of the first live gun test (2026-12-17)
+
+Arma rounds landed left of the DCS impacts. In level flight the `gun cal` lines showed `heading` matching `track` (for example 63.77 vs 63.62 and 58.12 vs 58.12) while `grid` was 4.3° lower. Two logged DCS GAU-8 shells lay on a 64.6° grid line, matching the heading. `LoGetSelfData` heading is therefore already map grid, and `GUN.heading` is now `"grid"`. `bank_turn_evidence` reached +89, confirming `bankSign = 1`. Height error was not reported and depression is unchanged.
+
+Arma's 30 mm ballistics are not DCS's. The cross may disagree at long range even with correct geometry. DCS rounds still hit only the DCS world. The Arma rounds come from no Arma unit, so AI will not know who fired.
+
+## Independent camera checks
+
+The 2026-12-17 04:05 flight recorded both controllers, nose follow, manual takeover, wide and narrow modes and stationary holds including at 8x. The compositor reported about 60 output frames/s with roughly 15 camera frames/s during this portion of the flight. The graphics harness checked the center diamond, edge arrow and hiding the cue when the page is closed.
+
+The revised view starts with the native right MFCD visible. Ctrl + Alt + F8 toggles it. Ctrl + Shift + F8 is the fallback. Ctrl + Alt + F7 cycles zoom. Ctrl + Alt + F6 changes image mode. A green ON means the Warthog is readable. Amber OFF means the input is disconnected. A disconnected controller leaves the view stationary and retries automatically.
+
+Before manual input, check the view follows the nose in turns. DMS forward and aft step zoom, China Hat forward toggles wide/narrow and aft restores nose follow. After a pan, an 80 ms centered interval requests a stationary hold. Verify LCK over terrain and no LCK when slewing into empty sky. R3 returns only direction, release token and hold status to the display. A diamond marks the center direction, changing to an arrow near the edge of the forward field. The view direction uses the throttle directly. It travels with the current camera position, so leaning can translate the viewpoint slightly. Turning the head does not steer it. A dropped control stream expires in 350 ms. Arma dedicates every fourth frame to the panel while active. The GPU discards invalid frames and keeps each good view until the next one arrives.
+
+The local controller diagnostic (Canopy\bin\Canopy.exe --check-camera) detected JOY_X and JOY_Y at rest on the Warthog and detected the X-56 stick. CheckGraphics covers the deadzone, response curve, pan, zoom speed, image modes and GPU routing. Check.exe exercises view messages, timeout and isolation. Launcher self-tests passed both resolutions and the changed-file guard.
+
+For a flight check, hold the stick centered, look around, then pan in each direction. Verify the picture stays inside the right bezel as you lean, turn and zoom, zoom changes only the panel and closing the panel returns all frames to the outside view. Check camera.log for glass=1 (valid cockpit transform), live panel, controller and observer frame status and errors.log for shortcut conflicts.
 
 ## Rendering and performance
 

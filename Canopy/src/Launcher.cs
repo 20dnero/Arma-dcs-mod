@@ -43,7 +43,7 @@ internal sealed class Launcher:Form {
         Option(classic,"Use the original cockpit-only mask and 1600 × 900 window",208,false);
         Option(diagnostics,"Save three test frames locally during flight",241,false);
         classic.CheckedChanged+=delegate{full.Enabled=!classic.Checked;if(classic.Checked)full.Checked=false;};
-        TextBlock("Keep both games open. Select FLY in DCS. Never join a server in this session.",29,284,552,40,9.5f,Hint);
+        TextBlock("Keep both games open. Select FLY in DCS. Never join a server in this session.\nCtrl + Alt + F8   Camera         Ctrl + Alt + F7   Zoom         Ctrl + Alt + F6   Image",29,284,552,40,9.5f,Hint);
         status.Bounds=new Rectangle(30,322,550,96);status.BackColor=Panel;status.ForeColor=Paper;
         status.Padding=new Padding(12,10,12,7);Controls.Add(status);
         status.Text="Close both simulators before starting. The launcher temporarily changes two DCS shaders and restores the original files after loading.";

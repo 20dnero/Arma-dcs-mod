@@ -122,7 +122,73 @@ inline com_ptr<ID3DBlob> compile(const fs::path& file,const char* entry,const ch
     return result;
 }
 struct View {float d[4]{},u[4]{};};
-struct State {View views[65]{};float control[4]{};};
+// Last eight DCS samples. Match by the actual rendered eye orientation on the GPU.
+struct CockpitFrame {
+    float right[4]{},up[4]{},look[4]{},headUp[4]{};
+    bool read(std::string_view v,const canopy::Pose& pose){
+        if(!v.starts_with("D2 "))return false;
+        v.remove_prefix(3);
+        double data[9];
+        for(auto& n:data)if(!canopy::number(v,n)||fabs(n)>1.01)return false;
+        if(!v.empty())return false;
+        double rr=0,uu=0,ru=0;
+        for(int i=0;i<3;i++){
+            double r=data[3+i],u=data[6+i];
+            rr+=r*r;uu+=u*u;ru+=r*u;
+            right[i]=float(r);up[i]=float(u);
+            look[i]=float(pose.d[i]);headUp[i]=float(pose.u[i]);
+        }
+        if(fabs(rr-1)>.005||fabs(uu-1)>.005||fabs(ru)>.005)return false;
+        right[3]=float(data[1]);up[3]=float(data[2]);look[3]=float(data[0]);headUp[3]=1;
+        return true;
+    }
+};
+struct State {View views[65]{};float control[4]{};float panel[4]{};float style[4]{};CockpitFrame glass[8]{};float direction[4]{};};
+// Preserve the newest valid frame of each view independently.
+struct Router {
+    Gpu& g;
+    com_ptr<ID3D11VertexShader> routeVS[2];
+    com_ptr<ID3D11PixelShader> copyPS;
+    com_ptr<ID3D11Texture2D> tex[2];
+    com_ptr<ID3D11ShaderResourceView> view[2];
+    com_ptr<ID3D11RenderTargetView> rtv[2];
+    UINT width=0,height=0;
+    Router(Gpu& gpu,const fs::path& shader):g(gpu){
+        for(int i=0;i<2;++i){
+            auto v=compile(shader,i?"VSObserver":"VSOutside","vs_5_0");
+            check_hresult(g.dev->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,routeVS[i].put()));
+        }
+        auto p=compile(shader,"PSCopy","ps_5_0");
+        check_hresult(g.dev->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,copyPS.put()));
+    }
+    ID3D11ShaderResourceView* outside()const{return view[0].get();}
+    ID3D11ShaderResourceView* observer()const{return view[1].get();}
+    void route(ID3D11ShaderResourceView* frame,UINT w,UINT h){
+        auto ctx=g.ctx.get();
+        if(w!=width||h!=height){
+            D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;d.Format=fmt;
+            d.BindFlags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET;
+            for(int k=0;k<2;k++){
+                tex[k]=nullptr;view[k]=nullptr;rtv[k]=nullptr;
+                check_hresult(g.dev->CreateTexture2D(&d,nullptr,tex[k].put()));
+                check_hresult(g.dev->CreateShaderResourceView(tex[k].get(),nullptr,view[k].put()));
+                check_hresult(g.dev->CreateRenderTargetView(tex[k].get(),nullptr,rtv[k].put()));
+                float black[4]{0,0,0,1};ctx->ClearRenderTargetView(rtv[k].get(),black);
+            }
+            width=w;height=h;
+        }
+        D3D11_VIEWPORT vp{0,0,float(w),float(h),0,1};ctx->RSSetViewports(1,&vp);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShaderResources(0,1,&frame);ctx->PSSetShaderResources(0,1,&frame);
+        ctx->PSSetShader(copyPS.get(),nullptr,0);
+        for(int k=0;k<2;k++){
+            ID3D11RenderTargetView* target=rtv[k].get();ctx->OMSetRenderTargets(1,&target,nullptr);
+            ctx->VSSetShader(routeVS[k].get(),nullptr,0);ctx->Draw(3,0);
+        }
+        ctx->OMSetRenderTargets(0,nullptr,nullptr);
+        ID3D11ShaderResourceView* none=nullptr;ctx->VSSetShaderResources(0,1,&none);ctx->PSSetShaderResources(0,1,&none);
+    }
+};
 struct Display {
     Gpu& g;
     HWND wnd=nullptr;
@@ -172,7 +238,7 @@ struct Display {
         else ShowWindow(wnd,SW_HIDE);
         visible=IsWindowVisible(wnd)!=FALSE;
     }
-    void render(Capture& d,Capture& a,State& state,const fs::path& snap){
+    void render(Capture& d,ID3D11ShaderResourceView* world,ID3D11ShaderResourceView* observer,State& state,const fs::path& snap){
         auto r=clientBounds(d.wnd);
         if(r.right-r.left!=long(d.width)||r.bottom-r.top!=long(d.height))return;
         if(!EqualRect(&r,&rc)){
@@ -191,12 +257,12 @@ struct Display {
         ID3D11RenderTargetView* output=rtv.get();ctx->OMSetRenderTargets(1,&output,nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs.get(),nullptr,0);ctx->PSSetShader(ps.get(),nullptr,0);
-        ID3D11ShaderResourceView* src[]={d.view.get(),a.view.get()};
-        ctx->VSSetShaderResources(0,2,src);ctx->PSSetShaderResources(0,2,src);
-        ID3D11Buffer* constants=cb.get();ctx->VSSetConstantBuffers(0,1,&constants);
+        ID3D11ShaderResourceView* src[]={d.view.get(),world,observer};
+        ctx->VSSetShaderResources(0,3,src);ctx->PSSetShaderResources(0,3,src);
+        ID3D11Buffer* constants=cb.get();ctx->VSSetConstantBuffers(0,1,&constants);ctx->PSSetConstantBuffers(0,1,&constants);
         ID3D11SamplerState* sampler=ss.get();ctx->PSSetSamplers(0,1,&sampler);
         ctx->Draw(3,0);
-        ID3D11ShaderResourceView* none[]={nullptr,nullptr};ctx->VSSetShaderResources(0,2,none);ctx->PSSetShaderResources(0,2,none);
+        ID3D11ShaderResourceView* none[]={nullptr,nullptr,nullptr};ctx->VSSetShaderResources(0,3,none);ctx->PSSetShaderResources(0,3,none);
         if(!snap.empty()){
             com_ptr<ID3D11Texture2D> back;check_hresult(sc->GetBuffer(0,__uuidof(ID3D11Texture2D),back.put_void()));
             g.save(back.get(),snap);

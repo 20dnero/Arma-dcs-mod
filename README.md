@@ -1,8 +1,12 @@
 # Canopy
 
-Fly the native DCS A-10C II with a live view of Arma 3’s Altis through the canopy. DCS runs the flight model, cockpit, controls, audio and head tracking. Arma 3 renders the outside view. This repository contains the working flight-only build and its source.
+Fly the native DCS A-10C II with a live view of Arma 3’s Altis through the canopy. DCS runs the flight model, cockpit, controls, audio and head tracking. Arma 3 renders the outside view. This build includes the Arma camera on the right MFCD, a HUD direction cue, stationary surface hold and the cannon bridge. The Windows binaries and source are included.
 
 **Local single-player only.** Canopy temporarily edits two version-checked DCS shaders and restores the originals after loading. Integrity warnings can appear. The two simulators have separate terrain, so the aircraft cannot collide with the Altis landscape.
+
+## Right MFCD camera
+
+Press **Ctrl + Alt + F8** in the cockpit to toggle the camera. **Ctrl + Shift + F8** is the fallback. The camera starts facing forward. Pan with the Warthog mini-stick and release to hold a fixed spot on the terrain. A green diamond or edge arrow shows the camera direction. The X-56 stick’s DMS changes zoom. China Hat Forward switches wide/narrow and Aft returns to the nose. These controls also reach DCS.
 
 ## Start a flight
 
@@ -16,7 +20,7 @@ Fly the native DCS A-10C II with a live view of Arma 3’s Altis through the can
 - [CLAUDE.md](CLAUDE.md) explains the project structure, camera synchronization, build commands and regression checks.
 - [Test results](Canopy/Tests.md) include measurements, limitations and the hardware used for both live flights.
 - [Source](Canopy/src), [DCS scripts](Canopy/DCS), [Altis scenario](Canopy/Arma) and [build script](Canopy/Build.cmd) are included.
-- [SHA256SUMS.txt](SHA256SUMS.txt) records the original handoff files. Rebuilding the binaries can change their hashes.
+- [SHA256SUMS.txt](SHA256SUMS.txt) records the files in this build. Rebuilding the binaries can change their hashes.
 
 ## Earlier windowed flight
 

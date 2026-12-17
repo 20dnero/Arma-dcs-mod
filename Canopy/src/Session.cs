@@ -56,7 +56,7 @@ internal sealed class Session {
     }
     internal void Preflight(bool graphics){
         foreach(string x in new[]{Path.Combine(Steam,"steam.exe"),Path.Combine(Dcs,@"bin\DCS.exe"),Path.Combine(Dcs,@"Mods\aircraft\A-10C_2\entry.lua"),
-            Path.Combine(Arma,"arma3_x64.exe"),Path.Combine(Normal,@"Config\options.lua"),Asset(@"bin\Canopy.exe"),Asset(@"bin\CanopyEye_x64.dll"),Asset(@"src\blend.hlsl")})
+            Path.Combine(Arma,"arma3_x64.exe"),Path.Combine(Normal,@"Config\options.lua"),Asset(@"bin\Canopy.exe"),Asset(@"bin\CanopyEye_x64.dll"),Asset(@"src\blend.hlsl"),Asset(@"src\route.hlsl")})
             Need(File.Exists(x),"Missing "+x);
         CheckStock();
         if(graphics){

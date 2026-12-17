@@ -17,7 +17,9 @@ mission = {
                  units={{name="Pilot",unitId=1,skill="Player",type="A-10C_2",alt=850,alt_type="BARO",
                         x=-300000,y=430000,heading=1.10714871779,psi=-1.10714871779,speed=118,
                         callsign={9,1,1,name="Hawg11"},onboard_num="011",
-                        payload={fuel=3700,pylons={}}}},
+                        payload={fuel=3700,pylons={
+                            [3]={CLSID="LAU_117_AGM_65L"},                          -- laser Maverick, left
+                            [9]={CLSID="LAU_117_AGM_65L"}}}}},
                  route={spans={},points={
                     {alt=850,alt_type="BARO",speed=118,type="Turning Point",action="Turning Point",x=-300000,y=430000,ETA=0,ETA_locked=true,speed_locked=true,name="",task={id="ComboTask",params={tasks={}}}},
                     {alt=850,alt_type="BARO",speed=118,type="Turning Point",action="Turning Point",x=-295000,y=440000,ETA=94.75,ETA_locked=false,speed_locked=true,name="",task={id="ComboTask",params={tasks={}}}}
