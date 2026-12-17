@@ -40,7 +40,7 @@ The [timing data](timing.csv) covers 148 intervals, about five minutes, with a v
 
 - The revised launcher staged 1600 × 900 and 3440 × 1440 configurations in temporary directories. It restored both source files byte-for-byte, preserved simulated third-party changes, protected an unrelated mission and generated the same Arma scenario hash as the live flight.
 - The x64 extension passed 40 local transport, parsing, stale packet, ordering, zoom and projection checks.
-- The cannon additions are described under [GAU-8 cannon](#gau-8-cannon-not-yet-flown).
+- The cannon additions are described under [GAU-8 cannon](#gau-8-cannon).
 - Direct3D 11 WARP ran the revised shader inserts inside a controlled test shader, then ran the shipping compositor. The tests covered separate cockpit and aircraft-model surfaces, the sky and water replacement, green HUD emissions, frame selection, 5° of rotation and a twofold change of the projection tangent.
 - A further 1,024 synthetic edge samples tested residual color on four neutral cockpit tones at different levels of subpixel coverage. The graphics check passed. This test cannot establish visibility of every aircraft surface or the operation of the separate F2 view.
 
@@ -52,7 +52,7 @@ The Lua export sends the final eye, including translation and rotation, to loopb
 
 The compositor uses [Windows Graphics Capture for individual windows](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow), a D3D11 shader and an owned click-through display. The first presentation path could produce a valid image in memory while the monitor still showed pink. The working version uses an owned layered window and a blit presentation path. No executable injection, driver, network service, security exception or integrity workaround is used.
 
-## GAU-8 cannon (not yet flown)
+## GAU-8 cannon
 
 DCS fires the gun. Arma only reproduces the rounds. `Export.lua` reads the A-10C II cannon counter from `LoGetPayloadInfo().Cannon.shells` each frame. Rounds are counted only when DCS actually fires them, so master arm, gun arming, spin-up and an empty drum behave as in DCS. A rearm raises the counter and spawns nothing. **DCS unlimited ammunition stops the counter and therefore the Arma rounds.**
 
@@ -60,7 +60,7 @@ While the total changes, and for three frames afterwards, the export sends `G1 t
 
 A separate EachFrame handler in `init.sqf` creates one Arma round per DCS round. It uses the first available class of `Gatling_30mm_HE_Plane_CAS_01_F`, `B_30mm_HE_Tracer_Red` and `B_30mm_HE`. Each round starts with the aircraft velocity plus 1,010 m/s along the gun line. Rounds within one DCS frame are spread evenly over that frame and advanced for the link delay, so a burst forms a stream instead of clumps. Arma then handles flight, impacts and damage. At most 40 rounds are created in one Arma frame. `CB_gunStride` can thin the stream.
 
-The gun line uses the aircraft attitude, not the pilot's eye. `LoGetSelfData` gives heading, pitch and bank. The heading is treated as true north and corrected to the map grid by the local convergence from `LoLoCoordinatesToGeoCoordinates`. That correction is about 4° at the air start, which would put rounds about 70 m off at 1 km. The muzzle offset, 2° gun depression, heading convention and bank sign are first estimates at the top of `Export.lua`.
+The gun line uses the aircraft attitude, not the pilot's eye. `LoGetSelfData` gives heading, pitch and bank. The first flight showed that this heading is already map grid, so no convergence is added (`GUN.heading = "grid"`). The bank sign was confirmed. The muzzle offset and 2° gun depression are still estimates at the top of `Export.lua`.
 
 Checks performed without the simulators:
 
@@ -91,6 +91,19 @@ Before manual input, check the view follows the nose in turns. DMS forward and a
 The local controller diagnostic (Canopy\bin\Canopy.exe --check-camera) detected JOY_X and JOY_Y at rest on the Warthog and detected the X-56 stick. CheckGraphics covers the deadzone, response curve, pan, zoom speed, image modes and GPU routing. Check.exe exercises view messages, timeout and isolation. Launcher self-tests passed both resolutions and the changed-file guard.
 
 For a flight check, hold the stick centered, look around, then pan in each direction. Verify the picture stays inside the right bezel as you lean, turn and zoom, zoom changes only the panel and closing the panel returns all frames to the outside view. Check camera.log for glass=1 (valid cockpit transform), live panel, controller and observer frame status and errors.log for shortcut conflicts.
+
+## Camera follows the TGP page (not yet flown)
+
+The camera no longer needs a key. Five times a second `Export.lua` reads the text of every cockpit display through `list_indication`. A display counts as the TGP page in A-G when its text has `A-G` and one of `WHOT`, `BHOT` or `CCD`. The export sends `P1 time shown display` to the compositor, which opens the camera when the page appears and closes it when it goes. Ctrl + Alt + F8 still works and overrides the page until the page state changes. If the export stops reporting for a second, only the keyboard controls the camera.
+
+These tokens are a guess at the A-10C II TGP page and need a flight to confirm. The DCS log records each display's text as `page <n>: ...` whenever it changes, and each decision as `tgp camera open (display n)` or `closed`. `camera.log` adds `tgp=state/display`. To check:
+
+1. Fly with the right MFCD on another page, then select TGP and command A-G. The camera should open.
+2. Switch to STBY, A-A, another page and back. The camera should close each time and reopen in A-G.
+3. Show TGP on the left MFCD. Today that also opens the camera on the right glass. Once the log shows the right MFCD's number, set `PAGE.index` so only it counts.
+4. If the camera opens in STBY or A-A, the page lists every mode label at once. Send the `page` lines and the match rule will be tightened.
+
+Checks without the simulators: `export_test.lua` covers opening, closing, CCD, A-A, logging, a failing display and a missing `list_indication`. Check.exe has six new P1 parser checks. `bridge.cpp` was not compiled here because the container has no C++/WinRT headers. Build.cmd compiles it.
 
 ## Rendering and performance
 

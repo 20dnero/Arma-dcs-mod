@@ -96,6 +96,20 @@ template<class F> inline int drainGun(SOCKET s,GunFeed& feed,double clock,int ma
     }
     return found;
 }
+// P1: whether a cockpit display shows the TGP page in A-G, and which display.
+struct PageState {
+    double time=-1; int shown=0,display=-1;
+    bool parse(std::string_view v,double clock){
+        if(!v.starts_with("P1 "))return false;
+        v.remove_prefix(3);
+        double t,s,d;
+        if(!number(v,t)||!number(v,s)||!number(v,d)||!v.empty()||(s!=0&&s!=1)||
+           d<-1||d>99||floor(d)!=d||fabs(t-clock)>.35||t<time)return false;
+        time=t;shown=int(s);display=int(d);return true;
+    }
+    // -1 when DCS has not reported recently, so manual control stays in charge.
+    int state(double clock)const{return clock-time<1?shown:-1;}
+};
 struct ObserverView {
     double time=0,yaw=0,pitch=0,zoom=0,token=0;
     bool active(double t)const{return zoom>0 && fabs(t-time)<.35;}

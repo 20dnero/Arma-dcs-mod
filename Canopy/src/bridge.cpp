@@ -32,12 +32,14 @@ struct Link {
     State state;
     ViewFeedback feedbackView;
     double glassTime=0;
+    PageState page;
     void readEye(double t){
         for(int i=0;i<64;i++){
             char bytes[512];
             int n=recv(eye,bytes,sizeof bytes,0);
             if(n==SOCKET_ERROR)break;
             std::string_view packet(bytes,size_t(n));
+            if(packet.starts_with("P1 ")){page.parse(packet,t);continue;}
             auto cut=packet.find('|');
             Pose next;
             if(!next.parse(packet.substr(0,cut),t)||(pose.fresh(t)&&next.t<=pose.t))continue;
@@ -187,6 +189,7 @@ int run(int argc,wchar_t** argv) {
     bool revised=shader.parent_path().filename()==L"src";
     observer.open=false;
     bool fallbackDown=false;
+    int lastPage=-1;
     DWORD gamePID=0;
     GetWindowThreadProcessId(games.d,&gamePID);
     auto focused=[&](){
@@ -230,6 +233,13 @@ int run(int argc,wchar_t** argv) {
             (GetAsyncKeyState(VK_SHIFT)&0x8000) && (GetAsyncKeyState(VK_F8)&0x8000);
         if(fallback && !fallbackDown && inGame)toggle();
         fallbackDown=fallback;
+        // Follow the DCS TGP page. The keyboard toggles still override until the page changes again.
+        int tgp=l.page.state(t);
+        if(revised && tgp>=0 && tgp!=lastPage){
+            if(lastPage>=0 && bool(tgp)!=observer.open)toggle();
+            else if(lastPage<0 && tgp==1 && !observer.open)toggle();
+            lastPage=tgp;
+        }
         observer.tick(t,l.eye,allowed && inGame && t-l.glassTime<.25,l.state.glass[0],l.feedbackView);
         if(!allowed)display.show(false);
         if(fresh && d.view && a.view && router.outside()){
@@ -274,9 +284,9 @@ int run(int argc,wchar_t** argv) {
         if(t-last>=2){
             double span=t-last;
             if(FILE* status=_fsopen("camera.log","a",_SH_DENYWR)){
-                fprintf(status,"%.1fs panel=%d focus=%d allowed=%d sending=%d stick=%d camera=%.1f/s output=%.1f/s zoom=%dx yaw=%.2f pitch=%.2f x56=%d narrow=%d forward=%d pin=%d feedback=%d glass=%d eye=%.4f,%.4f,%.4f\n",
+                fprintf(status,"%.1fs panel=%d focus=%d allowed=%d sending=%d stick=%d camera=%.1f/s output=%.1f/s zoom=%dx yaw=%.2f pitch=%.2f x56=%d narrow=%d forward=%d pin=%d feedback=%d glass=%d tgp=%d/%d eye=%.4f,%.4f,%.4f\n",
                     t-begin,int(observer.open),int(inGame),int(allowed),int(observer.sending),int(observer.online),
-                    meter.observers/span,frames/span,observer.zoom,observer.yaw,observer.pitch,int(observer.flightOnline),int(observer.narrow),int(observer.forward),int(l.state.direction[3]==2),int(l.state.direction[3]>0),int(t-l.glassTime<.25),
+                    meter.observers/span,frames/span,observer.zoom,observer.yaw,observer.pitch,int(observer.flightOnline),int(observer.narrow),int(observer.forward),int(l.state.direction[3]==2),int(l.state.direction[3]>0),int(t-l.glassTime<.25),l.page.state(t),l.page.display,
                     l.state.glass[0].look[3],l.state.glass[0].right[3],l.state.glass[0].up[3]);
                 fclose(status);
             }

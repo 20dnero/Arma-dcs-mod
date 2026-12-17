@@ -105,6 +105,16 @@ int main(){
     }
     char one[1]={1};RVExtension(one,1,"eye");require(!one[0],"short response buffer");
     gunChecks();
+    {
+        PageState page;auto n=now();
+        require(page.state(n)==-1,"page unknown before DCS reports");
+        require(page.parse("P1 "+std::to_string(n)+" 1 6",n)&&page.state(n)==1&&page.display==6,"TGP page shown");
+        require(!page.parse("P1 "+std::to_string(n-.01)+" 0 6",n)&&page.state(n)==1,"older page report ignored");
+        require(!page.parse("P1 "+std::to_string(n)+" 2 6",n)&&!page.parse("P1 "+std::to_string(n)+" 1 6.5",n)
+            &&!page.parse("P1 "+std::to_string(n)+" 1 6 x",n)&&!page.parse("P1 "+std::to_string(n-1)+" 0 -1",n),"invalid page reports");
+        require(page.parse("P1 "+std::to_string(n+.01)+" 0 -1",n)&&page.state(n)==0,"TGP page closed");
+        require(page.state(n+2)==-1,"silent export returns control to the keyboard");
+    }
     auto stamp=std::to_string(now());
     sendLocal("V3 "+stamp+" 60 -22 8 42");
     Sleep(5);require(call("eye")=="[]","independent view never changes eye");
