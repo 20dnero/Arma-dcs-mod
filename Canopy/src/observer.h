@@ -120,7 +120,8 @@ struct Observer {
             previousZoom=0;flightOnline=false;
         }
         char packet[128];
-        int n=snprintf(packet,sizeof packet,"V3 %.6f %.5f %.5f %d %d",t,yaw,pitch,active?zoom:0,token);
+        // The image mode tells Arma which thermal look to render for this camera.
+        int n=snprintf(packet,sizeof packet,"V3 %.6f %.5f %.5f %d %d %d",t,yaw,pitch,active?zoom:0,token,std::clamp(mode,0,2));
         auto dest=canopy::local(49731);
         sendto(socket,packet,n,0,(sockaddr*)&dest,sizeof dest);
         sending=active;lastSend=t;

@@ -115,7 +115,9 @@ The right MFCD camera now shows Canopy's own TGP page instead of the earlier cor
 - Held point: slant range in NM, Arma grid in metres (E/N) and height in feet. Arma adds these four numbers to R3.
 - HOTAS OFF in amber when the throttle cannot be read.
 
-WHOT, BHOT and CCD still show grayscale, inverted and natural-color visible imagery. Real Arma thermal is a separate step.
+WHOT and BHOT are now Arma's own thermal imaging, so people, running engines and recently fired weapons glow as Arma models them. The compositor adds the image mode to V3 (`0` WHOT, `1` BHOT, `2` CCD), the extension passes it on, and `init.sqf` switches `setCamUseTI` on for TGP frames only and off again before the next outside frame. CCD is black-and-white visible light. The compositor no longer inverts anything.
+
+Unverified until flown: whether Arma applies `setCamUseTI` to the frame it is set in. If the canopy view flickers in thermal about 15 times a second while the panel is open, it applies a frame late. Set `CB_tiGuard = true` in `init.sqf`. Each outside frame that follows a TGP frame is then discarded, leaving about half of Arma's frames for the outside view while the panel is open. Also note the Arma frame rate with the panel open, since thermal rendering may cost more.
 
 Checks without the simulators: Check.exe adds R3 parsing with and without the point, the text formats, every page character, the crosshair, outline, brackets, warning, texture packing and the pod box (226 checks in total). The shader compiles with Microsoft's dxc for Linux. `render_test.cpp` is unchanged and leaves the page texture unbound, which draws nothing. `bridge.cpp` and `capture.h` could not be compiled here.
 

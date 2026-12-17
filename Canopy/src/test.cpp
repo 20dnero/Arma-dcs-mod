@@ -154,9 +154,13 @@ int main(){
     auto stamp=std::to_string(now());
     sendLocal("V3 "+stamp+" 60 -22 8 42");
     Sleep(5);require(call("eye")=="[]","independent view never changes eye");
-    require(call("view")=="[60.00000,-22.00000,8,42]","free camera");
+    require(call("view")=="[60.00000,-22.00000,8,42,2]","free camera, CCD when no mode is sent");
     sendLocal("V3 "+stamp+" 0 91 5 42");Sleep(5);call("eye");
-    require(call("view")=="[60.00000,-22.00000,8,42]","invalid view ignored");
+    require(call("view")=="[60.00000,-22.00000,8,42,2]","invalid view ignored");
+    sendLocal("V3 "+std::to_string(now())+" 60 -22 8 42 1");Sleep(5);call("eye");
+    require(call("view")=="[60.00000,-22.00000,8,42,1]","black-hot request");
+    sendLocal("V3 "+std::to_string(now())+" 60 -22 8 42 3");Sleep(5);call("eye");
+    require(call("view")=="[60.00000,-22.00000,8,42,1]","unknown image mode ignored");
     sendLocal("V3 "+std::to_string(now())+" 0 0 0 0");Sleep(5);call("eye");
     require(call("view")=="[]","camera off");
     require(!ObserverView{1,0,0,1}.active(1.5),"camera timeout");

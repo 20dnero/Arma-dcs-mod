@@ -133,6 +133,7 @@ struct PageState {
 };
 struct ObserverView {
     double time=0,yaw=0,pitch=0,zoom=0,token=0;
+    double mode=2; // image: 0 white-hot thermal, 1 black-hot thermal, 2 CCD (visible)
     bool active(double t)const{return zoom>0 && fabs(t-time)<.35;}
 };
 inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,ObserverView* view=nullptr){
@@ -145,8 +146,9 @@ inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,Observer
         if(view && msg.starts_with("V3 ")){
             msg.remove_prefix(3);
             ObserverView v;
-            if(number(msg,v.time)&&number(msg,v.yaw)&&number(msg,v.pitch)&&number(msg,v.zoom)&&number(msg,v.token)
-                && msg.empty() && fabs(v.time-clock)<.35 && v.time>=view->time
+            bool fields=number(msg,v.time)&&number(msg,v.yaw)&&number(msg,v.pitch)&&number(msg,v.zoom)&&number(msg,v.token);
+            if(fields && !msg.empty())fields=number(msg,v.mode)&&(v.mode==0||v.mode==1||v.mode==2);
+            if(fields && msg.empty() && fabs(v.time-clock)<.35 && v.time>=view->time
                 && fabs(v.yaw)<=180 && fabs(v.pitch)<=90 && v.token>=0 && v.token<=99999 && floor(v.token)==v.token && (v.zoom==0||v.zoom==1||v.zoom==2||v.zoom==4||v.zoom==8))
                 *view=v;
             continue;

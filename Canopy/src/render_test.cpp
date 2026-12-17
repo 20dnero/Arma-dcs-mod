@@ -193,7 +193,8 @@ static int validate(const fs::path& root){
     };
     auto mono=samplePanel(0),negative=samplePanel(1),rgb=samplePanel(2);
     test(mono[111].r==mono[111].g && mono[111].r<mono[143].r,"square grayscale camera");
-    test(abs(mono[111].r+negative[111].r-243)<=1,"inverted panel");
+    // Arma renders black hot itself, so the panel applies the same grayscale to every mode.
+    test(mono[111].r==negative[111].r && mono[111].r==rgb[111].r,"no inversion in the compositor");
     test(abs(rgb[128].r-124)<=3 && rgb[96].r<20,"center crop and glass edge");
     test(mono[192].r==zoomed[192].r,"outside unchanged");
     test(mono[90].r==zoomed[90].r,"left of glass unchanged");

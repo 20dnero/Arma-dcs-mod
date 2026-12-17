@@ -19,7 +19,7 @@ This local single-player bridge pairs the DCS A-10C II with Arma 3 on Altis. DCS
 | Warthog China Hat Forward | Toggle wide / narrow while keeping the zoom step |
 | Warthog China Hat Aft | Return to aircraft-forward view |
 | Ctrl + Alt + F7 | Cycle the three zoom steps |
-| Ctrl + Alt + F6 | Cycle WHOT / BHOT / CCD. These are still grayscale, inverted and natural-color visible imagery, not Arma thermal. |
+| Ctrl + Alt + F6 | Cycle WHOT / BHOT / CCD. WHOT and BHOT are Arma's own thermal imaging. CCD is black-and-white visible light. |
 | Ctrl + Alt + F11 | Toggle the borderless game window while connected |
 | Ctrl + Alt + F9 | Hide or show the composited image |
 | Ctrl + Alt + F10 | End only the compositor. Reconnect from the launcher to resume. |

@@ -116,8 +116,8 @@ float4 cameraPanel(float2 q){
     if(edge>=.055){
         float2 uv=.5+(q-.5)*float2(panel.w,1)*1.10;
         rgb=scenery.SampleLevel(s,uv,0).rgb;
-        float lum=saturate((dot(rgb,float3(.2126,.7152,.0722))-.5)*1.14+.5);
-        if(style.x<1.5)rgb=style.x<.5?lum:1-lum;
+        // Arma renders white and black hot itself on TGP frames. CCD is monochrome visible light.
+        rgb=saturate((dot(rgb,float3(.2126,.7152,.0722))-.5)*1.14+.5);
         // Slightly lifted black level on the existing glass. No extra bezel.
         rgb=.022+.91*rgb;
     }
