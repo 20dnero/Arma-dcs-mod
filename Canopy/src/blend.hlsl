@@ -107,55 +107,22 @@ float mask(float3 c) {
     return smoothstep(.56,.935,c.b) * (1-smoothstep(.115,.36,c.r)) * (1-smoothstep(.85,.945,c.g));
 }
 Texture2D<float4> scenery : register(t2);
-static const uint g8=488064558u;
-static const uint g1 = 146935950u;
-static const uint g2 = 487657759u;
-static const uint g4 = 73747426u;
-static const uint gC = 520634895u;
-static const uint gA = 488177201u;
-static const uint gM = 599442993u;
-static const uint gX = 581046609u;
-static const uint gB = 1025459774u;
-static const uint gW = 588830378u;
-static const uint gI = 474091662u;
-static const uint gN = 597481073u;
-static const uint gV = 588825924u;
-static const uint gR = 1025462865u;
-static const uint gG = 520865326u;
-static const uint gO = 488162862u;
-static const uint gF = 1057964560u;
-static const uint gK=590238289u;
-static const uint gL = 554189343u;
-static const uint gD = 1025033790u;
-bool label(float2 xy,uint a,uint b,uint c){
-    if(any(xy<0)||xy.x>=18||xy.y>=6)return false;
-    uint2 p=uint2(xy);
-    uint g=p.x<6?a:(p.x<12?b:c);
-    return (p.x%6)<5 && ((g >> (29-p.y*5-min(p.x%6,4u)))&1u)!=0;
-}
+// Canopy's own TGP page (pages.h), premultiplied. An unbound texture reads as empty.
+Texture2D<float4> symbols : register(t3);
 float4 cameraPanel(float2 q){
     float edge=min(min(q.x,1-q.x),min(q.y,1-q.y));
-    float2 xy=q*200;
-    float3 green=float3(.46,1,.56);
-    // Small open centre brackets reference the same pixel as the HUD cue.
-    float2 a=abs(xy-100);
-    if(max(a.x,a.y)<5 && max(a.x,a.y)>3.9 && min(a.x,a.y)>1.6)
-        return float4(green,1);
-    if(edge<.055){
-        bool ink=label(xy-float2(13,5),gC,gA,gM)
-              || label(xy-float2(92,5),style.w>.5?gN:gW,style.w>.5?gA:gI,style.w>.5?gR:gD)
-              || (direction.w>1.5 && label(xy-float2(92,189),gL,gC,gK))
-              || label(xy-float2(174,5),style.y<2?g1:(style.y<4?g2:(style.y<8?g4:g8)),gX,0)
-              || label(xy-float2(13,189),gO,style.z>.5?gN:gF,style.z>.5?0:gF)
-              || label(xy-float2(169,189),style.x<.5?gB:(style.x<1.5?gI:gR),style.x<.5?gW:(style.x<1.5?gN:gG),style.x<.5?0:(style.x<1.5?gV:gB));
-        return float4(ink?(style.z>.5?green:float3(1,.65,.2)):float3(.018,.035,.027),1);
+    // Dark outer band behind the OSB labels.
+    float3 rgb=float3(.018,.035,.027);
+    if(edge>=.055){
+        float2 uv=.5+(q-.5)*float2(panel.w,1)*1.10;
+        rgb=scenery.SampleLevel(s,uv,0).rgb;
+        float lum=saturate((dot(rgb,float3(.2126,.7152,.0722))-.5)*1.14+.5);
+        if(style.x<1.5)rgb=style.x<.5?lum:1-lum;
+        // Slightly lifted black level on the existing glass. No extra bezel.
+        rgb=.022+.91*rgb;
     }
-    float2 uv=.5+(q-.5)*float2(panel.w,1)*1.10;
-    float3 rgb=scenery.SampleLevel(s,uv,0).rgb;
-    float lum=saturate((dot(rgb,float3(.2126,.7152,.0722))-.5)*1.14+.5);
-    if(style.x<1.5)rgb=style.x<.5?lum:1-lum;
-    // Slightly lifted black level on the existing glass. No extra bezel.
-    return float4(.022+.91*rgb,1);
+    float4 page=symbols.SampleLevel(s,q,0);
+    return float4(rgb*(1-page.a)+page.rgb,1);
 }
 float4 PS(Vertex v):SV_TARGET {
     float2 q=v.screenUV.xy/max(v.screenUV.z,.0001);

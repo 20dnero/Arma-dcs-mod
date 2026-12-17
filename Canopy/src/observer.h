@@ -12,20 +12,6 @@ inline double filteredAxis(double x){
     return std::copysign(saturationY*a*(1-curve+curve*a*a),x);
 }
 
-struct ViewFeedback {
-    double time=0,x=0,y=1,z=0;
-    int token=0;
-    bool pinned=false;
-    bool parse(std::string_view v,double t){
-        if(!v.starts_with("R3 "))return false;
-        v.remove_prefix(3);
-        double n,a,b,c,h;
-        if(!canopy::number(v,n)||!canopy::number(v,a)||!canopy::number(v,b)||!canopy::number(v,c)||
-           !canopy::number(v,h)||!v.empty()||n<0||n>99999||floor(n)!=n||
-           fabs(a*a+b*b+c*c-1)>.01||(h!=0&&h!=1))return false;
-        *this={t,a,b,c,int(n),h==1};return true;
-    }
-};
 struct Observer {
     winrt::com_ptr<IDirectInput8W> api;
     winrt::com_ptr<IDirectInputDevice8W> stick,flight;

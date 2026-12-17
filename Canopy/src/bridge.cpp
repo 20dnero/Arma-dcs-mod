@@ -1,6 +1,7 @@
 #include "capture.h"
 #include "fullscreen.h"
 #include "observer.h"
+#include "pages.h"
 #include <share.h>
 #include <array>
 #include <numbers>
@@ -202,6 +203,41 @@ int run(int argc,wchar_t** argv) {
         if(observer.open)observer.reset();
         printf("Camera requested=%d\n",int(observer.open));
     };
+    // Canopy's TGP page, redrawn only when its content changes.
+    Canvas tgpCanvas(512,512);
+    std::vector<uint32_t> tgpPixels;
+    TgpPage tgpLast;bool tgpDrawn=false;
+    auto tgpPage=[&](double t){
+        TgpPage p;
+        p.mode=observer.mode;p.zoom=observer.zoom;p.narrow=observer.narrow;p.online=observer.online;
+        auto& feed=l.feedbackView;
+        bool live=observer.sending && t-feed.time<.4;
+        p.area=live && feed.pinned;
+        if(p.area){
+            // Range is shown to a tenth of a nautical mile, the rest to a metre.
+            p.range=feed.range<0?-1:std::round(feed.range/185.2)*185.2;
+            p.height=std::round(feed.elevation);p.east=std::round(feed.east);p.north=std::round(feed.north);
+        }
+        auto& f=l.state.glass[0];
+        if(live && f.headUp[3]>.5){
+            // Aircraft axes in the Arma frame, as the HUD cue uses them.
+            double r[3]{f.right[0],f.right[1],f.right[2]},u[3]{f.up[0],f.up[1],f.up[2]},d[3]{feed.x,feed.y,feed.z};
+            double n[3]{u[1]*r[2]-u[2]*r[1],u[2]*r[0]-u[0]*r[2],u[0]*r[1]-u[1]*r[0]};
+            auto dot=[](const double* a,const double* b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
+            p.aimed=true;
+            p.heading=atan2(d[0],d[1])/rad;
+            p.azimuth=atan2(dot(d,r),dot(d,n))/rad;
+            p.elevation=asin(std::clamp(dot(d,u),-1.,1.))/rad;
+        }
+        // Quantize what moves every frame, so the page is redrawn only when it would look different.
+        auto step=[](double v,double q){return std::round(v/q)*q;};
+        p.heading=step(p.heading,.5);p.azimuth=step(p.azimuth,.5);p.elevation=step(p.elevation,.5);
+        if(tgpDrawn && p==tgpLast)return;
+        tgpLast=p;tgpDrawn=true;
+        drawTgp(tgpCanvas,p);
+        tgpCanvas.pack(tgpPixels);
+        display.page(tgpPixels.data(),512);
+    };
     if(revised)for(int id=4;id<=6;++id)
         if(!RegisterHotKey(display.wnd,id,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F8-(id-4)))
             fprintf(stderr,"Camera hotkey Ctrl+Alt+F%d unavailable\n",12-id);
@@ -260,6 +296,7 @@ int run(int argc,wchar_t** argv) {
                 cue[0]=float(feed.x);cue[1]=float(feed.y);cue[2]=float(feed.z);
                 cue[3]=observer.sending && t-feed.time<.4 ? (feed.pinned?2.f:1.f) : 0.f;
                 l.state.style[3]=observer.narrow?1.f:0.f;
+                if(panel[2]>.5)tgpPage(t);
                 display.render(d,router.outside(),router.observer(),l.state,shot);
                 ++frames;
                 if(diag && !shot.empty() && GetForegroundWindow()==games.d){

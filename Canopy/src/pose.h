@@ -96,6 +96,27 @@ template<class F> inline int drainGun(SOCKET s,GunFeed& feed,double clock,int ma
     }
     return found;
 }
+// R3: the direction Arma rendered for the independent camera, its hold state and, while it
+// holds a surface point, the slant range, the point's height above sea level and its Arma grid.
+struct ViewFeedback {
+    double time=0,x=0,y=1,z=0;
+    int token=0;
+    bool pinned=false;
+    double range=-1,elevation=0,east=0,north=0;
+    bool parse(std::string_view v,double t){
+        if(!v.starts_with("R3 "))return false;
+        v.remove_prefix(3);
+        double n,a,b,c,h,extra[4]{-1,0,0,0};
+        if(!number(v,n)||!number(v,a)||!number(v,b)||!number(v,c)||!number(v,h)||
+           n<0||n>99999||floor(n)!=n||fabs(a*a+b*b+c*c-1)>.01||(h!=0&&h!=1))return false;
+        if(!v.empty()){
+            for(auto& e:extra)if(!number(v,e))return false;
+            if(!v.empty()||(extra[0]!=-1&&(extra[0]<0||extra[0]>50000))||fabs(extra[1])>10000||
+               fabs(extra[2])>250000||fabs(extra[3])>250000)return false;
+        }
+        *this={t,a,b,c,int(n),h==1,extra[0],extra[1],extra[2],extra[3]};return true;
+    }
+};
 // P1: whether a cockpit display shows the TGP page in A-G, and which display.
 struct PageState {
     double time=-1; int shown=0,display=-1;
@@ -145,3 +166,5 @@ inline bool drain(SOCKET s,Pose& latest,double clock,Zoom* zoom=nullptr,Observer
     return changed;
 }
 }
+// Shared with observer.h, bridge.cpp and render_test.cpp, which name it unqualified.
+using canopy::ViewFeedback;

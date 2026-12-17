@@ -198,6 +198,9 @@ struct Display {
     com_ptr<ID3D11PixelShader> ps;
     com_ptr<ID3D11Buffer> cb;
     com_ptr<ID3D11SamplerState> ss;
+    com_ptr<ID3D11Texture2D> symbols;
+    com_ptr<ID3D11ShaderResourceView> symbolView;
+    UINT symbolSize=0;
     RECT rc{};
     bool visible=false;
     Display(Gpu& gpu,const fs::path& shader,HWND owner=nullptr):g(gpu) {
@@ -228,6 +231,18 @@ struct Display {
         g.dev.as<IDXGIDevice1>()->SetMaximumFrameLatency(1);
     }
     ~Display(){if(IsWindow(wnd))DestroyWindow(wnd);}
+    // Canopy's own display page (pages.h), premultiplied BGRA, square.
+    void page(const uint32_t* pixels,UINT size){
+        if(size!=symbolSize){
+            D3D11_TEXTURE2D_DESC d{};d.Width=d.Height=size;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+            d.Format=fmt;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            symbols=nullptr;symbolView=nullptr;
+            check_hresult(g.dev->CreateTexture2D(&d,nullptr,symbols.put()));
+            check_hresult(g.dev->CreateShaderResourceView(symbols.get(),nullptr,symbolView.put()));
+            symbolSize=size;
+        }
+        g.ctx->UpdateSubresource(symbols.get(),0,nullptr,pixels,size*4,0);
+    }
     void show(bool yes){
         if(yes==visible && !!IsWindowVisible(wnd)==yes)return;
         if(yes){
@@ -257,12 +272,12 @@ struct Display {
         ID3D11RenderTargetView* output=rtv.get();ctx->OMSetRenderTargets(1,&output,nullptr);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vs.get(),nullptr,0);ctx->PSSetShader(ps.get(),nullptr,0);
-        ID3D11ShaderResourceView* src[]={d.view.get(),world,observer};
-        ctx->VSSetShaderResources(0,3,src);ctx->PSSetShaderResources(0,3,src);
+        ID3D11ShaderResourceView* src[]={d.view.get(),world,observer,symbolView.get()};
+        ctx->VSSetShaderResources(0,4,src);ctx->PSSetShaderResources(0,4,src);
         ID3D11Buffer* constants=cb.get();ctx->VSSetConstantBuffers(0,1,&constants);ctx->PSSetConstantBuffers(0,1,&constants);
         ID3D11SamplerState* sampler=ss.get();ctx->PSSetSamplers(0,1,&sampler);
         ctx->Draw(3,0);
-        ID3D11ShaderResourceView* none[]={nullptr,nullptr,nullptr};ctx->VSSetShaderResources(0,3,none);ctx->PSSetShaderResources(0,3,none);
+        ID3D11ShaderResourceView* none[]={nullptr,nullptr,nullptr,nullptr};ctx->VSSetShaderResources(0,4,none);ctx->PSSetShaderResources(0,4,none);
         if(!snap.empty()){
             com_ptr<ID3D11Texture2D> back;check_hresult(sc->GetBuffer(0,__uuidof(ID3D11Texture2D),back.put_void()));
             g.save(back.get(),snap);

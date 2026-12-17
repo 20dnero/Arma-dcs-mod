@@ -105,6 +105,20 @@ These tokens are a guess at the A-10C II TGP page and need a flight to confirm. 
 
 Checks without the simulators: `export_test.lua` covers opening, closing, CCD, A-A, logging, a failing display and a missing `list_indication`. Check.exe has six new P1 parser checks. `bridge.cpp` was not compiled here because the container has no C++/WinRT headers. Build.cmd compiles it.
 
+## Canopy TGP page (not yet flown)
+
+The right MFCD camera now shows Canopy's own TGP page instead of the earlier corner labels. `src/pages.h` draws it in portable C++ into a 512 × 512 premultiplied image. Every symbol has a dark outline so it reads on any video. The compositor redraws and uploads it only when something visible changes, with heading and pod angles rounded to 0.5° and range to 0.1 NM. `blend.hlsl` lays it over the camera video.
+
+- OSB row: STBY, A-G (boxed), A-A and the image mode across the top; STAT, DSMS, TGP (boxed), TAD and MSG along the bottom; FOCUS and GAIN on the left; WIDE or NARO and the zoom on the right. These are labels only. Clicks still reach the DCS page underneath.
+- Centre crosshair with an open centre. AREA brackets and the AREA label while Arma holds a surface point, INR otherwise.
+- North arrow relative to the camera direction, and a pod position box showing the camera's azimuth (±180°) and elevation (+30° to −90°) relative to the nose.
+- Held point: slant range in NM, Arma grid in metres (E/N) and height in feet. Arma adds these four numbers to R3.
+- HOTAS OFF in amber when the throttle cannot be read.
+
+WHOT, BHOT and CCD still show grayscale, inverted and natural-color visible imagery. Real Arma thermal is a separate step.
+
+Checks without the simulators: Check.exe adds R3 parsing with and without the point, the text formats, every page character, the crosshair, outline, brackets, warning, texture packing and the pod box (226 checks in total). The shader compiles with Microsoft's dxc for Linux. `render_test.cpp` is unchanged and leaves the page texture unbound, which draws nothing. `bridge.cpp` and `capture.h` could not be compiled here.
+
 ## Rendering and performance
 
 Setting `graphics.cockpitOnly=true` was confirmed in the log but still produced DCS sky and ocean. The first attempted stencil key removed the entire cockpit at tone mapping. The working material mask is therefore applied earlier, during deferred composition. The revised version retains both the model and cockpit material classes and uses a blue key with edge suppression. Selecting the original mask uses the exact earlier shader inserts and compositor shader.

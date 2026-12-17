@@ -195,7 +195,11 @@ addMissionEventHandler ["Draw3D",{
     private _valid = (_dir vectorDotProduct _expected) > 0.999;
     if (_valid && CB_viewFrame) then {
         private _held = [1,0] select (CB_viewHold isEqualTo []);
-        "CanopyEye" callExtension ("R3 " + (([CB_viewToken] + _dir + [_held]) joinString " "));
+        // For the TGP page: slant range, height above sea level and grid of the held point.
+        private _point = if (CB_viewHold isEqualTo []) then {[-1,0,0,0]} else {
+            [CB_outP vectorDistance CB_viewHold, CB_viewHold select 2, CB_viewHold select 0, CB_viewHold select 1]
+        };
+        "CanopyEye" callExtension ("R3 " + (([CB_viewToken] + _dir + [_held] + _point) joinString " "));
     };
     if (_valid && !CB_viewFrame) then {CB_tag=(CB_tag+1) mod 64};
     {
