@@ -1,6 +1,8 @@
 #pragma once
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
+#include "reticle.h"
+#include <string>
 #pragma comment(lib,"dinput8.lib")
 #pragma comment(lib,"dxguid.lib")
 
@@ -20,8 +22,35 @@ struct Observer {
     bool open=false,online=false,sending=false,flightOnline=false,forward=true,narrow=false;
     int zoom=1,mode=0,token=0,serial=0,stepIndex=0,previousZoom=0;
     bool lastWide=false,lastReset=false;
+    canopy::ReticleFeedback reticle;
+    canopy::ReticleBinding reticleBinding;
+    std::wstring reticleConfig;
+    void loadReticleBinding(){
+        wchar_t home[32768]{};
+        DWORD n=GetEnvironmentVariableW(L"USERPROFILE",home,DWORD(sizeof home/sizeof *home));
+        if(!n || n>=sizeof home/sizeof *home)return;
+        reticleConfig=std::wstring(home)+L"\\Saved Games\\DCS.Canopy\\reticle.ini";
+        UINT b=GetPrivateProfileIntW(L"Reticle",L"TmsForwardButton",0,reticleConfig.c_str());
+        reticleBinding.setButton(b>=1&&b<=128?int(b)-1:-1);
+        printf("TGP reticle TMS Forward button=%d (0 means unbound)\n",reticleBinding.button+1);
+    }
+    void learnReticleBinding(){
+        reticle.clear();
+        reticleBinding.learn();
+        puts("TGP reticle: press the desired X56 TMS Forward button after releasing other buttons.");
+    }
+    void pollReticle(double t,const DIJOYSTATE2* joy){
+        auto event=reticleBinding.sample(joy?joy->rgbButtons:nullptr);
+        if(event==canopy::ReticleBinding::Event::Bound){
+            bool saved=!reticleConfig.empty() &&
+                WritePrivateProfileStringW(L"Reticle",L"TmsForwardButton",
+                    std::to_wstring(reticleBinding.button+1).c_str(),reticleConfig.c_str())!=0;
+            printf("TGP reticle TMS Forward learned: button %d, saved=%d\n",reticleBinding.button+1,int(saved));
+        }else if(event==canopy::ReticleBinding::Event::Press && open)reticle.confirm(t);
+    }
     void reset(){
         forward=true;token=0;neutralAt=0;
+        reticle.clear();reticleBinding.cancel();
     }
     void setZoom(int i){
         stepIndex=std::clamp(i,0,2);
@@ -78,6 +107,7 @@ struct Observer {
         bool ready=read(stick,throttle);
         // DCS button numbers are one-based.
         buttons(t,joy.rgbButtons[10]!=0,joy.rgbButtons[12]!=0,throttle.rgbButtons[10]!=0,throttle.rgbButtons[11]!=0);
+        pollReticle(t,flightOnline?&joy:nullptr);
         x=filteredAxis(throttle.lX/32767.);y=filteredAxis(throttle.lY/32767.);
         return ready;
     }
@@ -99,6 +129,7 @@ struct Observer {
             look(view.x,view.y,view.z);
         }
         if(x!=0||y!=0){
+            reticle.clear();
             forward=false;token=0;neutralAt=t;
             pan(t-previous,x,y);
         }else if(!forward && !token && t-neutralAt>=.08){
@@ -108,6 +139,7 @@ struct Observer {
     }
     void tick(double t,SOCKET socket,bool focus,const CockpitFrame& f,const ViewFeedback& view){
         bool active=open&&focus;
+        if(!active){reticle.clear();reticleBinding.cancel();}
         if(!active&&!sending)return;
         if(active==sending && t-lastSend<.008)return;
         double x=0,y=0;

@@ -15,6 +15,8 @@ This local single-player bridge pairs the DCS A-10C II with Arma 3 on Altis. DCS
 | --- | --- |
 | TGP page in A-G | Opens the independent camera on the right MFCD. Leaving the page or A-G closes it. Not yet flown. |
 | Ctrl + Alt + F8 | Toggle the independent camera by hand. Overrides the page until it changes again. |
+| Ctrl + Alt + F5 | With the TGP open, learn the X56 button used for TMS Forward. Press it again after binding to confirm the reticle. |
+| Ctrl + Alt + F4 | Toggle the cosmetic reticle confirmation for testing without the stick. |
 | X-56 DMS Forward / Aft | Zoom in / out. Hold to repeat. |
 | Warthog China Hat Forward | Toggle wide / narrow while keeping the zoom step |
 | Warthog China Hat Aft | Return to aircraft-forward view |
@@ -52,3 +54,11 @@ The revised mode retains both DCS cockpit and exterior model pixels. Look over e
 The native flight starts at about 850 m over open water on the Caucasus map. Arma starts west of the Altis airfield. One meter of motion maps to one meter in Arma. **Arma terrain has no physical collision with the aircraft.** Stay clear visually. The cockpit maps, navigation, lighting, physical ground and air data still come from DCS. You can fly beyond the island. The scenario adds no AI traffic or multiplayer integration.
 
 This build targets the tested Steam layout on this machine and checks the exact original DCS 2.9.33.31054 shader hashes. It is a single-monitor, non-VR prototype. See [test results and implementation notes](Canopy/Tests.md).
+
+## TGP reticle confirmation
+
+The TGP display has a local visual confirmation. Put the view where you want it and press the mapped TMS Forward button; the reticle closes over about 180 ms. Moving the slew control, resetting or closing the camera, or losing DCS focus clears it. The normal AREA/INR indicator and camera behavior are unchanged. This is only a display effect; it does not identify an object, create target tracking or change weapon behavior.
+
+The X56 button number was not available in the handoff, so the first use needs one-time calibration. Open the TGP, press Ctrl + Alt + F5, release any held buttons and press your TMS Forward switch once. Press it again to see the confirmation. The binding is saved to `%USERPROFILE%\Saved Games\DCS.Canopy\reticle.ini`. Repeat calibration to change it. Ctrl + Alt + F4 previews or clears the effect with the camera open and active.
+
+Rebuild with `Canopy\Build.cmd` and run `Canopy\bin\CheckReticle.exe` for the portable input and reticle-rendering tests. The Windows build and live controller/visual test are still required.

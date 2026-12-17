@@ -189,6 +189,7 @@ int run(int argc,wchar_t** argv) {
     Observer observer;observer.window=display.wnd;
     bool revised=shader.parent_path().filename()==L"src";
     observer.open=false;
+    observer.loadReticleBinding();
     bool fallbackDown=false;
     int lastPage=-1;
     DWORD gamePID=0;
@@ -201,6 +202,7 @@ int run(int argc,wchar_t** argv) {
     auto toggle=[&](){
         observer.open=!observer.open;
         if(observer.open)observer.reset();
+        else {observer.reticle.clear();observer.reticleBinding.cancel();}
         printf("Camera requested=%d\n",int(observer.open));
     };
     // Canopy's TGP page, redrawn only when its content changes.
@@ -213,6 +215,12 @@ int run(int argc,wchar_t** argv) {
         auto& feed=l.feedbackView;
         bool live=observer.sending && t-feed.time<.4;
         p.area=live && feed.pinned;
+        if(!live && !observer.sending)observer.reticle.clear();
+        // Reticle confirmation is deliberately local to this page. The view feed
+        // and its AREA/INR state are left unchanged.
+        p.reticleConfirmed=live && observer.reticle.active;
+        p.reticleStep=p.reticleConfirmed?observer.reticle.step(t):0;
+        p.bindTms=observer.reticleBinding.learning;
         if(p.area){
             // Range is shown to a tenth of a nautical mile, the rest to a metre.
             p.range=feed.range<0?-1:std::round(feed.range/185.2)*185.2;
@@ -238,7 +246,7 @@ int run(int argc,wchar_t** argv) {
         tgpCanvas.pack(tgpPixels);
         display.page(tgpPixels.data(),512);
     };
-    if(revised)for(int id=4;id<=6;++id)
+    if(revised)for(int id=4;id<=8;++id)
         if(!RegisterHotKey(display.wnd,id,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_F8-(id-4)))
             fprintf(stderr,"Camera hotkey Ctrl+Alt+F%d unavailable\n",12-id);
     double last=now(),begin=last,live=0,prior=0;
@@ -255,6 +263,11 @@ int run(int argc,wchar_t** argv) {
                 if(msg.wParam==4)toggle();
                 if(msg.wParam==5 && observer.open)observer.setZoom((observer.stepIndex+1)%3);
                 if(msg.wParam==6 && observer.open)observer.mode=(observer.mode+1)%3;
+                if(msg.wParam==7 && observer.open)observer.learnReticleBinding();
+                if(msg.wParam==8 && observer.open && observer.sending){
+                    if(observer.reticle.active)observer.reticle.clear();
+                    else observer.reticle.confirm(now());
+                }
             }
             TranslateMessage(&msg);DispatchMessageW(&msg);
         }

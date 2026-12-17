@@ -120,6 +120,9 @@ struct TgpPage {
     bool online = true;         // throttle readable
     bool area = false;          // holding a surface point
     bool aimed = false;         // the direction below is current
+    bool reticleConfirmed = false; // presentation-only button feedback
+    int reticleStep = 0;         // 0..12, cosmetic closing animation
+    bool bindTms = false;        // waiting for joystick button calibration
     double heading = 0;         // camera direction, degrees clockwise from grid north
     double azimuth = 0, elevation = 0; // camera direction relative to the aircraft nose, degrees
     double range = -1;          // slant range to the held point, metres
@@ -173,14 +176,16 @@ inline void drawTgp(Canvas& c, const TgpPage& p) {
         label(8 * k, S * .42f, "GAIN", false, White, -1);
 
         // Crosshair with an open centre.
-        float gap = 18 * k, arm = 118 * k;
+        float closure = p.reticleConfirmed ? float(std::clamp(p.reticleStep, 0, 12)) / 12 : 0;
+        // Close the open centre and shorten the arms as a visual confirmation.
+        float gap = (18 - 12 * closure) * k, arm = (118 - 62 * closure) * k;
         pen.line(mid - arm, mid, mid - gap, mid, White);
         pen.line(mid + gap, mid, mid + arm, mid, White);
         pen.line(mid, mid - arm, mid, mid - gap, White);
         pen.line(mid, mid + gap, mid, mid + arm, White);
         // Area track brackets.
-        if (p.area) {
-            float b = 40 * k, l = 14 * k;
+        if (p.area || p.reticleConfirmed) {
+            float b = (40 - 18 * closure) * k, l = (14 - 4 * closure) * k;
             for (int sx : {-1, 1})
                 for (int sy : {-1, 1}) {
                     pen.line(mid + sx * b, mid + sy * b, mid + sx * (b - l), mid + sy * b, White);
@@ -189,6 +194,8 @@ inline void drawTgp(Canvas& c, const TgpPage& p) {
         }
         // Track mode and status, top left of the video.
         label(48 * k, 44 * k, p.area ? "AREA" : "INR", false, White, -1);
+        if (p.reticleConfirmed) label(mid, 44 * k, "LOCK", false);
+        if (p.bindTms) label(mid, mid + 120 * k, "BIND TMS", false, Amber);
         if (!p.online) label(mid, mid + 150 * k, "HOTAS OFF", false, Amber);
 
         if (p.aimed) {
